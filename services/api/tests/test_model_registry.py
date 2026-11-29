@@ -95,8 +95,9 @@ def test_s3_client_identity_and_endpoint(monkeypatch):
     from app.config import settings
     from app.repo import b2_client
 
-    monkeypatch.setattr(settings, "b2_region", "eu-central-003")
+    region = "test-region-001"  # deliberately not a real B2 region
+    monkeypatch.setattr(settings, "b2_region", region)
     b2_client.get_s3_client.cache_clear()
     client = b2_client.get_s3_client()
     assert client.meta.config.user_agent_extra == "b2ai-flux-generation-output-lifecycle"
-    assert client.meta.endpoint_url == "https://s3.eu-central-003.backblazeb2.com"
+    assert client.meta.endpoint_url == f"https://s3.{region}.backblazeb2.com"
