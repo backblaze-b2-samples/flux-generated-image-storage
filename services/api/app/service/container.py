@@ -17,7 +17,6 @@ from app.repo.manifest_store import ManifestStore
 from app.repo.output_store import OutputStore
 from app.service.aging import AgingService
 from app.service.erase import EraseService
-from app.service.errors import ConflictError
 from app.service.images import ImageService, utcnow
 from app.service.jobs import JobQueue
 from app.service.links import LinkService
@@ -40,9 +39,7 @@ class Services:
     def submit_generation(self, req: GenerateImagesRequest) -> GenerationJob:
         """Validate and queue a batch; refused with 409 while the user is being erased."""
         prepared = self.images.prepare(req)
-        if self.erase.is_erasing(prepared.user):
-            raise ConflictError(f"User {prepared.user} is being erased; try again afterwards.")
-        return self.jobs.submit(prepared)
+        return self.erase.admit_generation(prepared.user, lambda: self.jobs.submit(prepared))
 
     def models(self) -> list[ModelInfo]:
         return list_models(self.images.generator, self.quant_setting)

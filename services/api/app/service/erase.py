@@ -55,6 +55,16 @@ class EraseService:
         with self._guard:
             return user in self._erasing
 
+    def admit_generation[T](self, user: str, enqueue: Callable[[], T]) -> T:
+        """Run `enqueue` (which must make `user` busy) unless an erase of `user` runs.
+
+        Holds the same guard as the erase's busy check, so the two never interleave.
+        """
+        with self._guard:
+            if user in self._erasing:
+                raise ConflictError(f"User {user} is being erased; try again afterwards.")
+            return enqueue()
+
     def scope_versions(self, user: str) -> list[ObjectVersion]:
         prefixes, manifest = layout.erase_scope(user)
         found = [v for p in prefixes for v in self.store.list_versions(p)]
@@ -62,14 +72,18 @@ class EraseService:
 
     def erase(self, user: str, dry_run: bool = True) -> EraseResult:
         check_user(user)
-        if user in self.busy_users():
-            raise ConflictError(
-                f"User {user} has a queued or running generation job; erase after it finishes."
-            )
         requested_at = self.clock()
         erase_id = f"{requested_at.strftime('%Y%m%dT%H%M%SZ')}-{self._token()}"
         manifest = layout.manifest_key(user)
+        # The busy check and the "erasing" mark are one atomic step under the
+        # guard that `admit_generation()` also holds while it enqueues, so a
+        # generation request either queues first (and the erase is refused) or
+        # sees the mark and is refused; it can never slip in between.
         with self._guard:
+            if user in self.busy_users():
+                raise ConflictError(
+                    f"User {user} has a queued or running generation job; erase after it finishes."
+                )
             if user in self._erasing:
                 raise ConflictError(f"An erase of user {user} is already running.")
             self._erasing.add(user)

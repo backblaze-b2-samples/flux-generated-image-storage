@@ -121,7 +121,7 @@ See [docs/SECURITY.md](docs/SECURITY.md) for full security documentation.
 - **Find**: Browser -> `GET /images` / `GET /users/{user}/images/{image_id}` -> manifests -> `POST .../link` for the image bytes
 - **Age**: `POST /age` -> per due image: `copy` (`MetadataDirective=COPY`) -> `head` verify size and `sha256` -> manifest rewrite -> delete every version of the recent keys -> orphan sweep
 - **Erase**: `POST /users/{user}/erase` -> 409 if a job targets the user -> user lock -> `list_object_versions` over the user's prefixes and manifest -> dry run returns the list, or `delete_objects` by `VersionId` -> re-list -> audit record under `flux/audit/erase/`
-- **Explorer**: `GET /files`, previews and downloads as in the kit; `DELETE /files/{key}` returns 409 under `flux/outputs/`, `flux/manifests/` and `flux/audit/`
+- **Explorer**: `GET /files`, previews and downloads of any object; `DELETE /files/{key}` returns 409 under `flux/outputs/`, `flux/manifests/` and `flux/audit/`
 
 ## Observability
 

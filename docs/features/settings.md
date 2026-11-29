@@ -13,7 +13,7 @@ Keep the few preferences this app genuinely uses: the theme, the default user fo
 - `apps/web/src/lib/theme-preference.ts`: `THEME_OPTIONS`, `DEFAULT_THEME`, `normalizeTheme()`
 - `apps/web/src/lib/preferences.ts`: `Preferences`, `PREFERENCES_DEFAULTS`, `LINK_TTL_OPTIONS`, `USER_ID_RE`, `loadPreferences()`, `savePreferences()`
 - `apps/web/src/lib/settings-schema.ts`: validation rules and messages (zod)
-- `apps/web/src/components/settings/settings-form.tsx`: the form (follows the kit's form exemplar)
+- `apps/web/src/components/settings/settings-form.tsx`: the form (react-hook-form + zod, built from the shared UI primitives)
 
 ## Inputs
 - `theme`: `light | dark | system`

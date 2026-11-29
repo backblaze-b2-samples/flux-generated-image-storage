@@ -105,7 +105,7 @@ Always use `tabular-nums` for numeric columns.
 
 ## AI design elements
 
-The kit ships **primitives for AI/chat surfaces** but intentionally does
+This app ships **primitives for AI/chat surfaces** but intentionally does
 *not* ship a live assistant. Compose these into your own drawer, inline
 panel, or modal, and brand them however you want (these defaults use the
 Primer palette so they drop into any Primer-styled app).

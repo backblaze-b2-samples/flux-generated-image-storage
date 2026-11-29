@@ -3,7 +3,7 @@
 
 This is the authoritative control surface for all coding agents. Read this first.
 
-Additions to the FLUX Generated Image Storage must be useful to applications across different domains. Develop use-case-specific functionality as independent samples.
+This repository is a single-purpose sample: FLUX.1 [schnell] generation with per-user storage, aging, delivery links and erase on Backblaze B2. Keep changes within that scope.
 
 ## Instruction Authority
 

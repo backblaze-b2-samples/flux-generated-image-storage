@@ -2,17 +2,17 @@
 #   .venv/bin/pip install -r requirements-model.txt
 # Kept out of requirements.txt / requirements.lock on purpose: the API boots,
 # the unit tests and CI run without torch (repo/flux_pipeline.py imports it
-# lazily). Every line is a bounded window, not a floating lower bound, so a
-# fresh GPU host resolves a stack this sample was written against; widen a
-# bound only after re-running `pnpm gpu:preflight` and `pnpm test:live:gpu`.
-# diffusers is held to its current release line (0.43): GGUF loading through
-# GGUFQuantizationConfig needs 0.32 or later.
+# lazily). Every line is an exact pin of the current release, checked on PyPI
+# to ship a CPython 3.12 (or pure-Python) wheel for macOS arm64 and Linux
+# x86_64, and to resolve together (diffusers and transformers both accept
+# huggingface-hub 2.5). GGUF loading needs diffusers 0.32 or later. Bump a pin
+# only after re-running `pnpm gpu:preflight` and `pnpm test:live:gpu`.
 # On Linux x86_64, the default torch wheel from PyPI is the CUDA build.
-torch>=2.6,<2.16
-diffusers>=0.43,<0.44
-transformers>=4.51,<6
-accelerate>=1.6,<2
-huggingface-hub>=0.34,<3
-sentencepiece>=0.2,<0.3
-protobuf>=4.25,<8
-gguf>=0.10,<1
+torch==2.15.0
+diffusers==0.43.0
+transformers==5.24.1
+accelerate==1.16.0
+huggingface-hub==2.5.0
+sentencepiece==0.2.3
+protobuf==7.36.2
+gguf==0.19.0

@@ -96,3 +96,74 @@ def test_incomplete_status_is_audited(monkeypatch):
         services.erase.erase("alice", dry_run=False)
     audit = json.loads(s3.body(err.value.audit_key))
     assert audit["status"] == "incomplete" and audit["remaining_versions"] == 3
+
+
+def test_submit_racing_an_erase_is_refused_and_leaves_nothing_behind():
+    """A generate request that arrives during the erase's busy check must not slip in.
+
+    The hook fires inside the erase's busy check and starts a submit on another
+    thread. It must block until the erase has marked the user, then get 409; the
+    delete step waits for that outcome, so the erase cannot finish first.
+    """
+    services, s3, _, _ = make_services()
+    generate(services, "alice", 1)
+    outcome: list[object] = []
+    submit_done = threading.Event()
+
+    def racing_submit():
+        try:
+            outcome.append(
+                services.submit_generation(GenerateImagesRequest(user="alice", prompt="late"))
+            )
+        except ConflictError as e:
+            outcome.append(e)
+        finally:
+            submit_done.set()
+
+    racer = threading.Thread(target=racing_submit)
+    original_busy = services.erase.busy_users
+
+    def busy_hook() -> set[str]:
+        busy = original_busy()
+        racer.start()
+        # Give the racer every chance to enqueue before the user is marked.
+        submit_done.wait(0.3)
+        return busy
+
+    store = services.images.store
+    original_delete = store.delete_versions
+
+    def delete_hook(versions):
+        assert submit_done.wait(5), "racing submit never finished"
+        return original_delete(versions)
+
+    services.erase.busy_users = busy_hook
+    store.delete_versions = delete_hook
+    result = services.erase.erase("alice", dry_run=False)
+    racer.join(5)
+    services.jobs.wait_idle(10)
+
+    assert result.status == "completed"
+    assert len(outcome) == 1 and isinstance(outcome[0], ConflictError)
+    assert services.jobs.list()[0].prompt != "late"
+    assert s3.versions_under("flux/outputs/recent/alice/") == []
+    assert s3.versions_under("flux/manifests/alice.jsonl") == []
+
+
+def test_submit_queued_before_the_erase_wins_and_the_erase_is_refused():
+    """The other ordering: a submit that enqueues first makes the erase answer 409."""
+    gate = threading.Event()
+
+    class Slow(FakeGenerator):
+        def generate(self, spec, on_step, on_stage=None):
+            gate.wait(5)
+            return super().generate(spec, on_step, on_stage)
+
+    services, s3, _, _ = make_services(Slow())
+    services.submit_generation(GenerateImagesRequest(user="alice", prompt="first"))
+    with pytest.raises(ConflictError):
+        services.erase.erase("alice", dry_run=False)
+    gate.set()
+    services.jobs.wait_idle(10)
+    assert services.erase.erase("alice", dry_run=False).status == "completed"
+    assert s3.versions_under("flux/outputs/recent/alice/") == []

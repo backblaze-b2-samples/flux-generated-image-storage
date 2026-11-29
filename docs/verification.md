@@ -52,7 +52,7 @@ warm machine and too short during a cold Next.js compile.
 
 It probes `GET /health` on the API and `GET /` on the web app, over `127.0.0.1`
 and `::1` so a v4-only uvicorn is not missed by a name lookup that resolves to
-IPv6 first. With no explicit port it scans the same ranges the kit really uses:
+IPv6 first. With no explicit port it scans the same ranges the app really uses:
 web 3000-3009 (Next's own fallback) and API 8000-8009
 ([`scripts/pick-port.mjs`](../scripts/pick-port.mjs)), so `--web-port` /
 `--api-port` (or `WEB_PORT` / `API_PORT`, which `scripts/dev.sh` already
@@ -84,12 +84,12 @@ thing to go look at, not the boot.
 ## App verification specs
 
 `playwright.config.ts` declares two projects over one `e2e/` tree. `chromium`
-(`pnpm test:e2e`) is the kit's committed smoke suite. `verify`
+(`pnpm test:e2e`) is the app's committed smoke suite. `verify`
 (`pnpm test:verify`) runs the throwaway, app-specific specs that a verification
 pass writes into `apps/web/e2e/verify/`.
 
 That directory is **gitignored**. Verification specs are evidence for one run,
-not part of the app, and a `git add -A` in an app built from this kit must not
+not part of the app, and a `git add -A` in this repository must not
 be able to sweep one into a commit.
 
 Running them inside the workspace is the point. A standalone script outside it
