@@ -195,11 +195,14 @@ class ImageService:
         return items
 
     def delete(self, user: str, image_id: str) -> DeleteImageResponse:
-        record = self.get(user, image_id)
-        keys = [record.output_key, record.metadata_key]
-        # Manifest line first: a crash midway leaves an orphaned object (which
-        # the age job removes), never a manifest entry pointing at nothing.
-        self.manifests.remove(user, image_id)
-        versions = [v for key in keys for v in self.store.key_versions(key)]
-        deleted = self.store.delete_versions(versions)
+        # Under the user lock, so an age move or an erase of this user cannot
+        # interleave: the keys read here are the keys deleted.
+        with self.manifests.locked(user):
+            record = self.get(user, image_id)
+            keys = [record.output_key, record.metadata_key]
+            # Manifest line first: a crash midway leaves an orphaned object (which
+            # the age job removes), never a manifest entry pointing at nothing.
+            self.manifests.remove(user, image_id)
+            versions = [v for key in keys for v in self.store.key_versions(key)]
+            deleted = self.store.delete_versions(versions)
         return DeleteImageResponse(image_id=image_id, deleted_keys=keys, deleted_versions=deleted)

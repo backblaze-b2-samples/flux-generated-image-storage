@@ -1,6 +1,29 @@
 {
   "components": {
     "schemas": {
+      "AgeFailure": {
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "user": {
+            "title": "User",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user",
+          "image_id",
+          "error"
+        ],
+        "title": "AgeFailure",
+        "type": "object"
+      },
       "AgeJobRequest": {
         "properties": {
           "as_of": {
@@ -68,6 +91,14 @@
             "title": "Dry Run",
             "type": "boolean"
           },
+          "failures": {
+            "description": "Images that could not be moved; they stay recent and the run continues.",
+            "items": {
+              "$ref": "#/components/schemas/AgeFailure"
+            },
+            "title": "Failures",
+            "type": "array"
+          },
           "kept_count": {
             "description": "Recent outputs younger than the cutoff.",
             "title": "Kept Count",
@@ -85,8 +116,22 @@
             "type": "integer"
           },
           "orphans_removed": {
-            "description": "Recent objects no manifest line references, removed (0 on a dry run).",
+            "description": "Recent or archive objects no manifest line references, removed (0 on a dry run).",
             "title": "Orphans Removed",
+            "type": "integer"
+          },
+          "skipped_users": {
+            "description": "Users skipped because an erase of them is running.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Skipped Users",
+            "type": "array"
+          },
+          "stale_versions_pruned": {
+            "default": 0,
+            "description": "Noncurrent versions under referenced archive keys, left by a re-copy, removed (0 on a dry run).",
+            "title": "Stale Versions Pruned",
             "type": "integer"
           }
         },
@@ -97,7 +142,10 @@
           "dry_run",
           "moves",
           "kept_count",
-          "orphans_removed"
+          "orphans_removed",
+          "stale_versions_pruned",
+          "failures",
+          "skipped_users"
         ],
         "title": "AgeJobResult",
         "type": "object"

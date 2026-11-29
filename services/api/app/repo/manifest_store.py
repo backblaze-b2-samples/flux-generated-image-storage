@@ -2,7 +2,12 @@
 
 B2 has no append, so every change is a read-modify-write of the whole file.
 That is safe because the API process is the single writer: each user has its
-own `threading.Lock`, and every mutation goes through `update()` under it.
+own `threading.RLock`, and every mutation goes through `update()` under it.
+
+The same per-user lock is the exclusion between erase, single-image delete and
+the age job's moves (`locked()`). It is reentrant so a holder can still call
+`update()`; take it only while holding no other app lock, which keeps one lock
+order everywhere.
 Running a second API process (or the CLI against a live API) for the same user
 could lose an update; see docs/RELIABILITY.md.
 
@@ -20,13 +25,13 @@ from app.config.layout import MANIFEST_PREFIX, manifest_key, user_from_manifest_
 from app.repo.output_store import OutputStore
 from app.types.images import ImageRecord
 
-_locks: dict[str, threading.Lock] = {}
+_locks: dict[str, threading.RLock] = {}
 _locks_guard = threading.Lock()
 
 
-def _lock_for(user: str) -> threading.Lock:
+def _lock_for(user: str) -> threading.RLock:
     with _locks_guard:
-        return _locks.setdefault(user, threading.Lock())
+        return _locks.setdefault(user, threading.RLock())
 
 
 def encode_lines(records: list[ImageRecord]) -> bytes:
@@ -47,7 +52,7 @@ class ManifestStore:
 
     @contextmanager
     def locked(self, user: str) -> Iterator[None]:
-        """Hold the user's writer lock (erase uses it to exclude manifest writes)."""
+        """Hold the user's lock: excludes manifest writes, erase, delete and age moves."""
         with _lock_for(user):
             yield
 

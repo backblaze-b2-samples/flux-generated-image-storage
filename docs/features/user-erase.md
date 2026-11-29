@@ -32,7 +32,7 @@ Delete everything one user generated, every stored version and delete marker inc
 ## Edge Cases
 - `alice` vs `alice2` -> prefixes end in `/` and the manifest key is matched exactly, so `alice2` is untouched
 - A user with no data -> dry run lists nothing; apply writes an audit record with zero versions
-- B2 refuses some deletes -> 502 (storage error), or `incomplete` with an audit record when versions remain after the delete
+- B2 refuses some deletes -> the erase lists again, writes the audit record with `remaining_versions` and status `incomplete`, and answers 500 with the audit key
 
 ## UX States
 - User Select of existing users, dry-run switch on by default, a version list after each run
@@ -41,7 +41,7 @@ Delete everything one user generated, every stored version and delete marker inc
 
 ## Verification
 - Test files: `services/api/tests/test_erase.py`, `test_lifecycle_routes.py`, `test_cli.py`
-- Required cases: dry run deletes nothing, apply removes versions and delete markers, `alice2` intact, audit record has no prompt, 409 while a job targets the user, 409 for generation while erasing, `incomplete` status audited
+- Required cases: dry run deletes nothing, apply removes versions and delete markers, `alice2` intact, audit record has no prompt, 409 while a job targets the user, 409 for generation while erasing, a submit racing the erase is refused, a partial batch failure is audited as `incomplete` with a 500 carrying the audit key, an erase during an age move waits and leaves nothing (`test_aging_concurrency.py`)
 - Focused verify command: `pnpm test:api`
 - Pass criteria: all green; the live self-test proves zero versions and zero delete markers remain for user A and that user B still resolves
 

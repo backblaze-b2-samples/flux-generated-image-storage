@@ -80,22 +80,32 @@ def test_generation_refused_while_erasing():
         services.submit_generation(GenerateImagesRequest(user="alice", prompt="x"))
 
 
-def test_leftover_versions_mark_the_erase_incomplete():
+def test_partial_batch_failure_is_audited_as_incomplete():
+    """B2 refuses some deletes: the erase still re-lists, audits and answers incomplete."""
     services, s3, _, _ = make_services()
-    generate(services, "alice", 1)
+    generate(services, "alice", 2)
     s3.fail_delete_for.add(".png")
-    with pytest.raises(RuntimeError):
-        services.erase.erase("alice", dry_run=False)
-
-
-def test_incomplete_status_is_audited(monkeypatch):
-    services, s3, _, _ = make_services()
-    generate(services, "alice", 1)
-    monkeypatch.setattr(services.images.store, "delete_versions", lambda versions: 0)
     with pytest.raises(EraseIncompleteError) as err:
         services.erase.erase("alice", dry_run=False)
-    audit = json.loads(s3.body(err.value.audit_key))
-    assert audit["status"] == "incomplete" and audit["remaining_versions"] == 3
+    audit_key = err.value.audit_key
+    assert audit_key.startswith("flux/audit/erase/")
+    audit = json.loads(s3.body(audit_key))
+    assert audit["status"] == "incomplete"
+    assert audit["remaining_versions"] == 2  # the two PNGs B2 refused
+    assert s3.versions_under("flux/manifests/alice.jsonl") == []
+    assert [r.status for r in services.erase.audit_records("alice")] == ["incomplete"]
+
+
+async def test_incomplete_erase_returns_500_with_the_audit_key(client):
+    from app.service import container
+
+    services, s3, _, _ = make_services()
+    container.set_services(services)
+    generate(services, "alice", 1)
+    s3.fail_delete_for.add(".png")
+    r = await client.post("/users/alice/erase", json={"dry_run": False})
+    assert r.status_code == 500
+    assert "flux/audit/erase/" in r.json()["detail"]
 
 
 def test_submit_racing_an_erase_is_refused_and_leaves_nothing_behind():

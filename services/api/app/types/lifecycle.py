@@ -30,6 +30,12 @@ class ArchiveMove(ResponseModel):
     created_at: datetime
 
 
+class AgeFailure(ResponseModel):
+    user: str
+    image_id: str
+    error: str
+
+
 class AgeJobResult(ResponseModel):
     as_of: datetime
     cutoff: datetime
@@ -38,7 +44,20 @@ class AgeJobResult(ResponseModel):
     moves: list[ArchiveMove]
     kept_count: int = Field(description="Recent outputs younger than the cutoff.")
     orphans_removed: int = Field(
-        description="Recent objects no manifest line references, removed (0 on a dry run)."
+        description="Recent or archive objects no manifest line references, removed "
+        "(0 on a dry run)."
+    )
+    stale_versions_pruned: int = Field(
+        default=0,
+        description="Noncurrent versions under referenced archive keys, left by a re-copy, "
+        "removed (0 on a dry run).",
+    )
+    failures: list[AgeFailure] = Field(
+        default_factory=list,
+        description="Images that could not be moved; they stay recent and the run continues.",
+    )
+    skipped_users: list[str] = Field(
+        default_factory=list, description="Users skipped because an erase of them is running."
     )
 
 

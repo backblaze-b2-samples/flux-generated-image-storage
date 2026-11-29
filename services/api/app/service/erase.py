@@ -96,7 +96,12 @@ class EraseService:
                         erase_id=erase_id, user=user, dry_run=True, versions=refs,
                         version_count=len(refs), manifest_key=manifest, status="planned",
                     )
-                self.store.delete_versions(versions)
+                try:
+                    self.store.delete_versions(versions)
+                except RuntimeError:
+                    # B2 refused part of the batch. Never stop here: re-list and
+                    # audit what is left, so a partial erase is recorded as one.
+                    logger.error("Erase %s: batch delete failed", erase_id, exc_info=True)
                 remaining = len(self.scope_versions(user))
         finally:
             with self._guard:

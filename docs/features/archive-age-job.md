@@ -20,18 +20,20 @@ Move outputs past a configurable age from the working prefix to a dated archive 
 - `user?` (omit for all users), `older_than_days?` (default `ARCHIVE_AFTER_DAYS`, 30), `as_of?` (clock override, default now), `dry_run` (default true)
 
 ## Outputs
-- `AgeJobResult`: `as_of`, `cutoff`, `older_than_days`, `dry_run`, `moves` (`user`, `image_id`, `from_key`, `to_key`, `created_at`), `kept_count`, `orphans_removed`
+- `AgeJobResult`: `as_of`, `cutoff`, `older_than_days`, `dry_run`, `moves` (`user`, `image_id`, `from_key`, `to_key`, `created_at`), `kept_count`, `orphans_removed`, `stale_versions_pruned`, `failures` (`user`, `image_id`, `error`), `skipped_users`
 - Moved images live at `flux/outputs/archive/<user>/<YYYY-MM>/<image_id>.png` (+ `.json`), the month from `created_at`
 
 ## Flow
 - An image is due when `tier == "recent"` and `created_at <= cutoff` (age from the manifest, because a copy resets `LastModified`)
-- Per image: copy PNG -> head and check size and `sha256` metadata -> copy sidecar -> head -> rewrite the manifest line (keys, `tier`, `archived_at`) -> delete every version of the recent PNG and sidecar
-- An applied run then removes orphans: recent objects no manifest line references (left by a crash between the manifest rewrite and the delete), older than 10 minutes, skipped for users with a queued or running job
+- Each user is processed under the user's lock (`ManifestStore.locked`), the same exclusion erase and single-image delete hold, and the manifest is read inside it. A user being erased is skipped and listed in `skipped_users`; an erase or delete that arrives during the user's pass waits for it
+- Per image: copy PNG -> head and check size and `sha256` metadata -> copy sidecar -> head -> rewrite the manifest line (keys, `tier`, `archived_at`) -> delete every version of the recent PNG and sidecar. If the line is gone at the rewrite, the archive copies just made are deleted (every version) and the image is not counted as moved
+- A failed image (copy error, failed verification) is listed in `failures` and stays recent; the run continues, and moves already done stay in the response
+- An applied run then sweeps the user's recent **and** archive prefixes: keys no manifest line references (a crashed or failed move), older than 10 minutes, are removed with every version, and noncurrent versions under referenced archive keys (a re-copy) are pruned. The sweep is skipped for users with a queued or running job
 - Dry run reports the same moves and writes nothing
 
 ## Edge Cases
 - Exactly at the cutoff -> moves; one second younger -> stays
-- Archive copy fails verification -> error, recent copy and manifest untouched
+- Archive copy fails verification -> listed in `failures`, recent copy and manifest untouched, other images still move; the unreferenced archive copy is swept by a later run
 - Re-running -> idempotent (already archived images are skipped)
 
 ## UX States
@@ -41,6 +43,7 @@ Move outputs past a configurable age from the working prefix to a dated archive 
 
 ## Verification
 - Test files: `services/api/tests/test_aging.py`, `test_lifecycle_routes.py`, `test_cli.py`
+- Test files also: `services/api/tests/test_aging_concurrency.py` (erase during a move, a user being erased is skipped, delete during a move, line removed mid-move, one failed move, archive sweep)
 - Required cases: cutoff boundary, month bucketing from `created_at`, dry run writes nothing, applied move removes every recent version and keeps the `sha256` metadata, idempotence, user filter, orphan grace window and busy-user skip
 - Focused verify command: `pnpm test:api`
 - Pass criteria: all green; the live self-test archives with `as_of = now + ARCHIVE_AFTER_DAYS + 1` days and proves no version remains at the recent keys

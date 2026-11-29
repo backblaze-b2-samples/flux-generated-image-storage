@@ -20,6 +20,7 @@ from app.types.images import (
     UserSummary,
 )
 from app.types.lifecycle import (
+    AgeFailure,
     AgeJobRequest,
     AgeJobResult,
     ArchiveMove,
@@ -31,6 +32,7 @@ from app.types.lifecycle import (
 from app.types.stats import UploadStats
 
 __all__ = [
+    "AgeFailure",
     "AgeJobRequest",
     "AgeJobResult",
     "ArchiveMove",

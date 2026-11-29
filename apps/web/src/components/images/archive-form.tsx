@@ -142,8 +142,33 @@ export function ArchiveForm({ initialUser, initialDays }: { initialUser?: string
               Cutoff {formatDate(result.cutoff)} ({result.older_than_days} days before{" "}
               {formatDate(result.as_of)}). {result.kept_count} recent output
               {result.kept_count === 1 ? "" : "s"} stay; {result.orphans_removed} orphan
-              {result.orphans_removed === 1 ? "" : "s"} removed.
+              {result.orphans_removed === 1 ? "" : "s"} removed; {result.stale_versions_pruned} stale
+              archive version{result.stale_versions_pruned === 1 ? "" : "s"} pruned.
             </p>
+            {result.skipped_users.length > 0 && (
+              <p className="px-5 pb-3 text-xs text-muted-foreground">
+                Skipped while being erased:{" "}
+                <span className="font-mono">{result.skipped_users.join(", ")}</span>
+              </p>
+            )}
+            {result.failures.length > 0 && (
+              <div className="mx-5 mb-3 space-y-1 rounded-md border border-destructive/40 p-3" role="alert">
+                <p className="text-sm font-medium text-destructive">
+                  {result.failures.length} image{result.failures.length === 1 ? "" : "s"} could not be
+                  moved and stay recent; the rest of the run continued.
+                </p>
+                <ul className="space-y-1 text-xs">
+                  {result.failures.map((f) => (
+                    <li key={`${f.user}/${f.image_id}`} className="break-all">
+                      <Link href={imageHref(f.user, f.image_id)} className="font-mono hover:underline">
+                        {f.user}/{f.image_id}
+                      </Link>
+                      : {f.error}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {result.moves.length > 0 && (
               <Table>
                 <TableHeader>

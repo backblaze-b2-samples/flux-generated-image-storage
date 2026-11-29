@@ -8,6 +8,12 @@
 // contract. To change what is here, change the FastAPI route or Pydantic
 // model and re-run `pnpm contract:export && pnpm gen:api`.
 
+export interface AgeFailure {
+  error: string;
+  image_id: string;
+  user: string;
+}
+
 export interface AgeJobRequest {
   /** Clock override; a future date previews aging. */
   as_of?: string | null;
@@ -22,12 +28,27 @@ export interface AgeJobResult {
   as_of: string;
   cutoff: string;
   dry_run: boolean;
+  /**
+   * Images that could not be moved; they stay recent and the run
+   * continues.
+   */
+  failures: AgeFailure[];
   /** Recent outputs younger than the cutoff. */
   kept_count: number;
   moves: ArchiveMove[];
   older_than_days: number;
-  /** Recent objects no manifest line references, removed (0 on a dry run). */
+  /**
+   * Recent or archive objects no manifest line references, removed (0 on a
+   * dry run).
+   */
   orphans_removed: number;
+  /** Users skipped because an erase of them is running. */
+  skipped_users: string[];
+  /**
+   * Noncurrent versions under referenced archive keys, left by a re-copy,
+   * removed (0 on a dry run).
+   */
+  stale_versions_pruned: number;
 }
 
 export interface ArchiveMove {

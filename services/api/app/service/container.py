@@ -58,11 +58,15 @@ def build_services(
     images = ImageService(store, manifests, generator, clock=clock, **image_kwargs)
     links = LinkService(images, store, settings.presign_ttl_seconds, clock)
     jobs = JobQueue(images.run, links.for_record, clock)
+    erase = EraseService(store, manifests, AuditStore(store), clock, jobs.active_users)
     return Services(
         images=images,
         links=links,
-        aging=AgingService(store, manifests, settings.archive_after_days, clock, jobs.active_users),
-        erase=EraseService(store, manifests, AuditStore(store), clock, jobs.active_users),
+        aging=AgingService(
+            store, manifests, settings.archive_after_days, clock, jobs.active_users,
+            erase.is_erasing,
+        ),
+        erase=erase,
         users=UserService(manifests),
         jobs=jobs,
         quant_setting=quant_setting or settings.flux_quant,

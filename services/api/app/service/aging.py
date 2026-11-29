@@ -6,12 +6,19 @@ Per image the order is copy -> verify -> rewrite manifest -> delete recent:
   3. point the manifest line at the archive keys,
   4. only then delete every version of the recent keys.
 A crash at any step leaves the image readable at the key its manifest names.
-The worst case is a recent copy no manifest line references (an orphan), which
-the next applied run finds and removes. Re-running is idempotent.
+A failed image is reported in `failures` and the run continues with the rest.
+
+Each user is processed under the user's lock (`ManifestStore.locked`), the same
+exclusion erase and single-image delete hold, and the manifest is read inside
+it, so no move works from a stale snapshot. A user being erased is skipped.
+
+An applied run then sweeps the user's recent and archive prefixes: objects no
+manifest line references (a crashed or failed move), older than a grace window,
+are removed with every version, and noncurrent versions under referenced
+archive keys (a re-copy) are pruned. Re-running is idempotent.
 
 Age is measured from the manifest's `created_at`, never from LastModified,
-because a copy resets LastModified. `as_of` overrides the clock so a future
-date can preview (or test) aging.
+because a copy resets LastModified. `as_of` overrides the clock.
 """
 
 import logging
@@ -24,12 +31,11 @@ from app.repo.output_store import OutputStore
 from app.service.errors import InvalidRequestError
 from app.service.images import check_user, utcnow
 from app.types.images import ImageRecord
-from app.types.lifecycle import AgeJobResult, ArchiveMove
+from app.types.lifecycle import AgeFailure, AgeJobResult, ArchiveMove
 
 logger = logging.getLogger(__name__)
 
-# A recent object younger than this is never treated as an orphan: a batch
-# writes its PNGs before its manifest line, so a brand-new object can be
+# A batch writes its PNGs before its manifest line, so a brand-new object can be
 # unreferenced for a moment while the job that wrote it is still saving.
 ORPHAN_GRACE = timedelta(minutes=10)
 
@@ -46,12 +52,14 @@ class AgingService:
         default_days: int,
         clock: Callable[[], datetime] = utcnow,
         busy_users: Callable[[], set[str]] = set,
+        is_erasing: Callable[[str], bool] = lambda _user: False,
     ):
         self.store = store
         self.manifests = manifests
         self.default_days = default_days
         self.clock = clock
         self.busy_users = busy_users
+        self.is_erasing = is_erasing
 
     def age(
         self,
@@ -66,38 +74,49 @@ class AgingService:
         if days < 0:
             raise InvalidRequestError("older_than_days must be >= 0")
         now = _aware(as_of) if as_of else self.clock()
-        cutoff = now - timedelta(days=days)
-        users = [user] if user else self.manifests.list_users()
-        moves: list[ArchiveMove] = []
-        kept = 0
-        orphans = 0
-        for name in users:
-            records = self.manifests.read(name)
-            recent = [r for r in records if r.tier == "recent"]
-            due = [r for r in recent if _aware(r.created_at) <= cutoff]
-            kept += len(recent) - len(due)
-            for record in due:
-                to_png, _ = layout.archive_keys(name, record.image_id, record.created_at)
-                moves.append(
-                    ArchiveMove(
-                        user=name, image_id=record.image_id, from_key=record.output_key,
-                        to_key=to_png, created_at=record.created_at,
-                    )
-                )
-                if not dry_run:
-                    self._move(record)
-            if not dry_run:
-                orphans += self._remove_orphans(name)
+        result = AgeJobResult(
+            as_of=now, cutoff=now - timedelta(days=days), older_than_days=days,
+            dry_run=dry_run, moves=[], kept_count=0, orphans_removed=0,
+        )
+        for name in [user] if user else self.manifests.list_users():
+            with self.manifests.locked(name):
+                if self.is_erasing(name):
+                    result.skipped_users.append(name)
+                    continue
+                self._age_user(name, result)
         logger.info(
-            "Age job: users=%d moved=%d kept=%d orphans=%d dry_run=%s",
-            len(users), len(moves), kept, orphans, dry_run,
+            "Age job: moved=%d kept=%d failed=%d skipped=%d orphans=%d dry_run=%s",
+            len(result.moves), result.kept_count, len(result.failures),
+            len(result.skipped_users), result.orphans_removed, dry_run,
         )
-        return AgeJobResult(
-            as_of=now, cutoff=cutoff, older_than_days=days, dry_run=dry_run,
-            moves=moves, kept_count=kept, orphans_removed=orphans,
-        )
+        return result
 
-    def _move(self, record: ImageRecord) -> None:
+    def _age_user(self, user: str, result: AgeJobResult) -> None:
+        recent = [r for r in self.manifests.read(user) if r.tier == "recent"]
+        due = [r for r in recent if _aware(r.created_at) <= result.cutoff]
+        result.kept_count += len(recent) - len(due)
+        for record in due:
+            to_png, _ = layout.archive_keys(user, record.image_id, record.created_at)
+            move = ArchiveMove(
+                user=user, image_id=record.image_id, from_key=record.output_key,
+                to_key=to_png, created_at=record.created_at,
+            )
+            if result.dry_run:
+                result.moves.append(move)
+                continue
+            try:
+                if self._move(record):
+                    result.moves.append(move)
+            except RuntimeError as e:
+                logger.error("Age move failed for %s/%s", user, record.image_id, exc_info=True)
+                result.failures.append(
+                    AgeFailure(user=user, image_id=record.image_id, error=str(e))
+                )
+        if not result.dry_run:
+            self._sweep(user, result)
+
+    def _move(self, record: ImageRecord) -> bool:
+        """Move one image. False when its manifest line vanished during the copy."""
         to_png, to_json = layout.archive_keys(record.user, record.image_id, record.created_at)
         self.store.copy(record.output_key, to_png)
         head = self.store.head(to_png)
@@ -112,35 +131,56 @@ class AgingService:
             raise RuntimeError(f"Sidecar copy of {record.image_id} missing; recent copy kept")
         archived = record.model_copy(
             update={
-                "output_key": to_png,
-                "metadata_key": to_json,
-                "tier": "archive",
-                "archived_at": self.clock(),
+                "output_key": to_png, "metadata_key": to_json,
+                "tier": "archive", "archived_at": self.clock(),
             }
         )
-        self.manifests.update(
-            record.user,
-            lambda rs: [archived if r.image_id == record.image_id else r for r in rs],
-        )
+        found = False
+
+        def swap(records: list[ImageRecord]) -> list[ImageRecord]:
+            nonlocal found
+            found = any(r.image_id == record.image_id for r in records)
+            return [archived if r.image_id == record.image_id else r for r in records]
+
+        self.manifests.update(record.user, swap)
+        if not found:
+            # Deleted while it was being copied: the copies must not outlive it.
+            for key in (to_png, to_json):
+                self.store.delete_versions(self.store.key_versions(key))
+            return False
         for key in (record.output_key, record.metadata_key):
             self.store.delete_versions(self.store.key_versions(key))
+        return True
 
-    def _remove_orphans(self, user: str) -> int:
-        """Delete recent objects no manifest line references (left by a crashed move)."""
+    def _sweep(self, user: str, result: AgeJobResult) -> None:
+        """Remove unreferenced objects (both tiers) and stale archive versions."""
         if user in self.busy_users():
-            return 0
+            return
         referenced = {
-            key
-            for r in self.manifests.read(user)
-            for key in (r.output_key, r.metadata_key)
+            key for r in self.manifests.read(user) for key in (r.output_key, r.metadata_key)
         }
         grace_start = self.clock() - ORPHAN_GRACE
-        orphan_keys = {
-            o.key
-            for o in self.store.list(layout.user_recent_prefix(user))
-            if o.key not in referenced and _aware(o.last_modified) <= grace_start
-        }
-        for key in sorted(orphan_keys):
-            logger.info("Removing orphan %s", key)
-            self.store.delete_versions(self.store.key_versions(key))
-        return len(orphan_keys)
+        for prefix in (layout.user_recent_prefix(user), layout.user_archive_prefix(user)):
+            versions = self.store.list_versions(prefix)
+            newest: dict[str, datetime] = {}
+            for v in versions:
+                if v.last_modified is not None:
+                    seen = newest.get(v.key)
+                    stamp = _aware(v.last_modified)
+                    newest[v.key] = max(seen, stamp) if seen else stamp
+            orphans = {
+                key for key, stamp in newest.items()
+                if key not in referenced and stamp <= grace_start
+            }
+            stale = [
+                v for v in versions
+                if v.key in referenced and not v.is_latest
+                and v.key.startswith(layout.ARCHIVE_PREFIX)
+            ]
+            doomed = [v for v in versions if v.key in orphans] + stale
+            if doomed:
+                logger.info("Sweep %s: %d orphan keys, %d stale versions", prefix,
+                            len(orphans), len(stale))
+                self.store.delete_versions(doomed)
+            result.orphans_removed += len(orphans)
+            result.stale_versions_pruned += len(stale)
