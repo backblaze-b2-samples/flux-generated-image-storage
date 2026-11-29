@@ -12,11 +12,13 @@ Running a second API process (or the CLI against a live API) for the same user
 could lose an update; see docs/RELIABILITY.md.
 
 Each rewrite adds a version in B2, and the old version still holds the old
-prompts. After a successful write, every superseded version of the manifest key
-is deleted, so a prompt removed from the manifest does not linger.
+prompts. After a successful write, pruning attempts to delete every superseded
+version. Prune failures are logged without failing the committed update; old
+versions remain until a later successful prune or user erase.
 """
 
 import json
+import logging
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -24,6 +26,8 @@ from contextlib import contextmanager
 from app.config.layout import MANIFEST_PREFIX, manifest_key, user_from_manifest_key
 from app.repo.output_store import OutputStore
 from app.types.images import ImageRecord
+
+logger = logging.getLogger(__name__)
 
 _locks: dict[str, threading.RLock] = {}
 _locks_guard = threading.Lock()
@@ -69,7 +73,11 @@ class ManifestStore:
             key = manifest_key(user)
             if records:
                 self._store.put(key, encode_lines(records), "application/x-ndjson")
-                self.prune(user)
+                try:
+                    self.prune(user)
+                except Exception:
+                    # The manifest is committed; callers must not roll back its objects.
+                    logger.warning("Manifest pruning failed for %s", key, exc_info=True)
             else:
                 self._store.delete_versions(self._store.key_versions(key))
             return records

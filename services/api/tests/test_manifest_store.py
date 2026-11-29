@@ -3,6 +3,24 @@
 from tests.fakes import generate, make_services
 
 
+def test_update_returns_saved_records_when_pruning_fails(caplog):
+    services, s3, _, _ = make_services()
+    first, second = generate(services, "alice", 2)
+    s3.fail_delete_for.add("alice.jsonl")
+
+    records = services.images.manifests.update(
+        "alice", lambda rs: [r for r in rs if r.image_id != first.image_id]
+    )
+
+    assert records == [second]
+    assert services.images.manifests.read("alice") == [second]
+    assert len(s3.versions_under("flux/manifests/alice.jsonl")) == 2
+    assert any(
+        r.name == "app.repo.manifest_store" and r.exc_info is not None
+        for r in caplog.records
+    )
+
+
 def test_manifest_keeps_only_its_latest_version():
     services, s3, _, _ = make_services()
     generate(services, "alice", 1)
