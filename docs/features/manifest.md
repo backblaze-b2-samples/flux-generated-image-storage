@@ -24,7 +24,7 @@ Keep one JSONL file per user that resolves every output to its current key, so a
 
 ## Flow
 - B2 has no append, so every change rewrites the whole file under a per-user `threading.Lock`; the API process is the single writer
-- After a successful write, every superseded version of the manifest key is deleted, so a prompt removed from the manifest does not survive in an old version
+- After a successful write, pruning attempts to delete every superseded version of the manifest key. A prune failure is logged with exception information and the update still succeeds, preserving the objects the saved manifest references. Old versions, including removed prompts, remain until a later successful prune or user erase. Manifest write failures still propagate to the caller
 - Removing the last line deletes every version of the manifest
 
 ## Edge Cases

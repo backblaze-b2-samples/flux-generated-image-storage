@@ -22,7 +22,7 @@ Security principles and implementation for flux-generated-image-storage.
 - **Explorer guard.** The bucket explorer refuses (409) to delete under `flux/outputs/`, `flux/manifests/` and `flux/audit/`, so a stray click cannot orphan a manifest line or remove an erase record.
 - **Erase scope.** An erase deletes every version and delete marker under `flux/outputs/recent/<user>/`, `flux/outputs/archive/<user>/` (trailing slash, so `alice` never matches `alice2`) and the exact manifest key, then lists again and records `remaining_versions`. `flux/audit/` is never in scope.
 - **Audit contents.** An erase audit record holds the user id, erase id, timestamps, counts and the deleted keys with version ids; never prompts or image bytes. Audit records are append-only from the app.
-- **Superseded manifest versions are pruned** after each manifest write, so an image deleted from the manifest does not leave its prompt behind in an old version.
+- **Superseded manifest versions are pruned on a best-effort basis** after each successful manifest write. Prune failures are logged; old versions, including removed prompts, may remain until a later successful prune or user erase.
 
 ## Rate Limiting
 

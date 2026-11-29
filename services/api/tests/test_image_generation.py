@@ -67,6 +67,22 @@ def test_failed_upload_cleans_up_every_written_version():
     assert s3.versions == []
 
 
+def test_generation_keeps_objects_when_manifest_pruning_fails():
+    services, s3, _, _ = make_services()
+    previous = generate(services, "alice", 1)
+    s3.fail_delete_for.add("alice.jsonl")
+
+    records = generate(services, "alice", 1, prompt="a blue cup")
+
+    assert services.images.manifests.read("alice") == [*previous, *records]
+    assert len(s3.versions_under("flux/manifests/alice.jsonl")) == 2
+    for record in [*previous, *records]:
+        assert s3.body(record.output_key).startswith(b"\x89PNG\r\n\x1a\n")
+        sidecar = json.loads(s3.body(record.metadata_key))
+        assert sidecar["image_id"] == record.image_id
+        assert sidecar["prompt"] == record.prompt
+
+
 def test_no_device_refuses_before_queueing():
     services, _, _, _ = make_services(FakeGenerator(device_probe=DeviceProbe(None, error="no")))
     with pytest.raises(InvalidRequestError):
