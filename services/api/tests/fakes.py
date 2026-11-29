@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode
 
-from botocore.exceptions import ClientError
+from botocore.exceptions import ClientError, EndpointConnectionError, ReadTimeoutError
 from PIL import Image
 
 from app.service.container import Services, build_services
@@ -53,6 +53,12 @@ class InMemoryS3:
         self.presigned: list[dict] = []
         self.fail_put_for: set[str] = set()
         self.fail_delete_for: set[str] = set()
+        # Raise a transport error (a BotoCoreError) on this DeleteObjects call (1-based).
+        self.transport_error_on_delete_call: int | None = None
+        self._delete_calls = 0
+        # Raise a transport error on every ListObjectVersions call after this many.
+        self.fail_list_versions_after: int | None = None
+        self._list_version_calls = 0
 
     # --- helpers for assertions ---
     def latest(self, key: str) -> Version | None:
@@ -112,6 +118,9 @@ class InMemoryS3:
         return {}
 
     def delete_objects(self, Bucket, Delete):
+        self._delete_calls += 1
+        if self._delete_calls == self.transport_error_on_delete_call:
+            raise ReadTimeoutError(endpoint_url="https://s3.example.backblazeb2.com")
         deleted, errors = [], []
         for item in Delete["Objects"]:
             if any(item["Key"].endswith(s) for s in self.fail_delete_for):
@@ -131,6 +140,10 @@ class InMemoryS3:
         }
 
     def list_object_versions(self, Bucket, Prefix="", MaxKeys=1000, **_):
+        self._list_version_calls += 1
+        limit = self.fail_list_versions_after
+        if limit is not None and self._list_version_calls > limit:
+            raise EndpointConnectionError(endpoint_url="https://s3.example.backblazeb2.com")
         found = self.versions_under(Prefix)
         latest_ids = {self.latest(v.key).version_id for v in found}
 

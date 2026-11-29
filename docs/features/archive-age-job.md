@@ -20,7 +20,7 @@ Move outputs past a configurable age from the working prefix to a dated archive 
 - `user?` (omit for all users), `older_than_days?` (default `ARCHIVE_AFTER_DAYS`, 30), `as_of?` (clock override, default now), `dry_run` (default true)
 
 ## Outputs
-- `AgeJobResult`: `as_of`, `cutoff`, `older_than_days`, `dry_run`, `moves` (`user`, `image_id`, `from_key`, `to_key`, `created_at`), `kept_count`, `orphans_removed`, `stale_versions_pruned`, `failures` (`user`, `image_id`, `error`), `skipped_users`
+- `AgeJobResult`: `as_of`, `cutoff`, `older_than_days`, `dry_run`, `moves` (`user`, `image_id`, `from_key`, `to_key`, `created_at`), `kept_count`, `orphans_removed`, `stale_versions_pruned`, `orphan_keys` and `stale_versions` (what the sweep removed, or would remove on a dry run), `failures` (`user`, `image_id`, `error`), `skipped_users`
 - Moved images live at `flux/outputs/archive/<user>/<YYYY-MM>/<image_id>.png` (+ `.json`), the month from `created_at`
 
 ## Flow
@@ -28,8 +28,10 @@ Move outputs past a configurable age from the working prefix to a dated archive 
 - Each user is processed under the user's lock (`ManifestStore.locked`), the same exclusion erase and single-image delete hold, and the manifest is read inside it. A user being erased is skipped and listed in `skipped_users`; an erase or delete that arrives during the user's pass waits for it
 - Per image: copy PNG -> head and check size and `sha256` metadata -> copy sidecar -> head -> rewrite the manifest line (keys, `tier`, `archived_at`) -> delete every version of the recent PNG and sidecar. If the line is gone at the rewrite, the archive copies just made are deleted (every version) and the image is not counted as moved
 - A failed image (copy error, failed verification) is listed in `failures` and stays recent; the run continues, and moves already done stay in the response
-- An applied run then sweeps the user's recent **and** archive prefixes: keys no manifest line references (a crashed or failed move), older than 10 minutes, are removed with every version, and noncurrent versions under referenced archive keys (a re-copy) are pruned. The sweep is skipped for users with a queued or running job
-- Dry run reports the same moves and writes nothing
+- Each run then sweeps the user's recent **and** archive prefixes: keys no manifest line references (a crashed or failed move), older than 10 minutes, are removed with every version, and noncurrent versions under referenced archive keys (a re-copy) are pruned. The sweep is skipped for users with a queued or running job
+- An all-users run also finds users from `flux/outputs/recent/` and `flux/outputs/archive/`, not only from manifests, so outputs of a user whose manifest is gone are swept
+- The sidecar copy is verified by size against its source, the PNG by size and `sha256`
+- Dry run reports the same moves and the same sweep candidates (`orphan_keys`, `stale_versions`) and writes nothing; the result card lists them
 
 ## Edge Cases
 - Exactly at the cutoff -> moves; one second younger -> stays

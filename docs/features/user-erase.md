@@ -20,19 +20,21 @@ Delete everything one user generated, every stored version and delete marker inc
 
 ## Outputs
 - `EraseResult`: `erase_id`, `user`, `dry_run`, `versions` (`key`, `version_id`, `is_delete_marker`), `version_count`, `manifest_key`, `audit_key?`, `remaining_versions?`, `status` (`planned`, `completed`, `incomplete`)
-- Applied: `flux/audit/erase/<YYYY-MM-DD>/<erase_id>.json` with `erase_id`, `user`, `requested_at`, `completed_at`, `version_count`, `object_count`, `remaining_versions`, `status`, `audit_key` and the deleted keys with version ids
+- Applied: `flux/audit/erase/<YYYY-MM-DD>/<erase_id>.json` with `erase_id`, `user`, `requested_at`, `completed_at`, `version_count`, `object_count`, `remaining_versions` (null when the re-list failed), `status`, `audit_key`, `deleted` (only the versions B2 confirmed, with version ids) and `remaining` (versions still present)
 
 ## Flow
 - Refuse with 409 while a queued or running job targets the user; new generation for a user being erased is refused with 409 too
 - Take the user's manifest lock, list every version and delete marker under `flux/outputs/recent/<user>/`, `flux/outputs/archive/<user>/` and the exact manifest key
 - Dry run returns that list and deletes nothing
-- Apply: batch-delete by `VersionId`, list again, write the audit record. Anything left makes the status `incomplete` and the call returns 500 naming the audit key
+- Apply: batch-delete by `VersionId` through every batch, list again, write the audit record. Once a delete was attempted the record is always written. Anything left, or a re-list that failed, makes the status `incomplete` and the call returns 500 naming the audit key; if the audit write itself fails, the API logs the erase id and planned versions and still returns 500
 - `flux/audit/` is never in an erase scope
 
 ## Edge Cases
 - `alice` vs `alice2` -> prefixes end in `/` and the manifest key is matched exactly, so `alice2` is untouched
 - A user with no data -> dry run lists nothing; apply writes an audit record with zero versions
-- B2 refuses some deletes -> the erase lists again, writes the audit record with `remaining_versions` and status `incomplete`, and answers 500 with the audit key
+- B2 refuses some deletes -> later batches still run; the erase lists again, writes the audit record (`deleted` = confirmed only, `remaining` listed) with status `incomplete`, and answers 500 with the audit key
+- Timeout or lost connection mid-batch -> later batches stop; same audit and 500, with the first batches in `deleted`
+- The re-list fails -> audit with `remaining_versions: null`, status `incomplete`, 500 with the audit key
 
 ## UX States
 - User Select of existing users, dry-run switch on by default, a version list after each run

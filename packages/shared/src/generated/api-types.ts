@@ -37,6 +37,8 @@ export interface AgeJobResult {
   kept_count: number;
   moves: ArchiveMove[];
   older_than_days: number;
+  /** Unreferenced keys the sweep removed, or would remove on a dry run. */
+  orphan_keys: string[];
   /**
    * Recent or archive objects no manifest line references, removed (0 on a
    * dry run).
@@ -44,6 +46,11 @@ export interface AgeJobResult {
   orphans_removed: number;
   /** Users skipped because an erase of them is running. */
   skipped_users: string[];
+  /**
+   * Noncurrent archive versions the sweep pruned, or would prune on a dry
+   * run.
+   */
+  stale_versions: ObjectVersionRef[];
   /**
    * Noncurrent versions under referenced archive keys, left by a re-copy,
    * removed (0 on a dry run).
@@ -75,14 +82,19 @@ export interface DeleteImageResponse {
 export interface EraseAuditRecord {
   audit_key: string;
   completed_at: string;
+  /** Only the versions B2 confirmed as deleted. */
   deleted: ObjectVersionRef[];
   erase_id: string;
-  /** Distinct keys removed. */
+  /** Distinct keys B2 confirmed as deleted. */
   object_count: number;
-  remaining_versions: number;
+  /** Versions still present when re-listed. */
+  remaining: ObjectVersionRef[];
+  /** Versions still present when re-listed; null when the re-list failed. */
+  remaining_versions: number | null;
   requested_at: string;
   status: string;
   user: string;
+  /** Versions and delete markers the erase planned. */
   version_count: number;
 }
 

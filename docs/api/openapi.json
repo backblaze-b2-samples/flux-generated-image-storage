@@ -115,6 +115,14 @@
             "title": "Older Than Days",
             "type": "integer"
           },
+          "orphan_keys": {
+            "description": "Unreferenced keys the sweep removed, or would remove on a dry run.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Orphan Keys",
+            "type": "array"
+          },
           "orphans_removed": {
             "description": "Recent or archive objects no manifest line references, removed (0 on a dry run).",
             "title": "Orphans Removed",
@@ -126,6 +134,14 @@
               "type": "string"
             },
             "title": "Skipped Users",
+            "type": "array"
+          },
+          "stale_versions": {
+            "description": "Noncurrent archive versions the sweep pruned, or would prune on a dry run.",
+            "items": {
+              "$ref": "#/components/schemas/ObjectVersionRef"
+            },
+            "title": "Stale Versions",
             "type": "array"
           },
           "stale_versions_pruned": {
@@ -144,6 +160,8 @@
           "kept_count",
           "orphans_removed",
           "stale_versions_pruned",
+          "orphan_keys",
+          "stale_versions",
           "failures",
           "skipped_users"
         ],
@@ -242,6 +260,7 @@
             "type": "string"
           },
           "deleted": {
+            "description": "Only the versions B2 confirmed as deleted.",
             "items": {
               "$ref": "#/components/schemas/ObjectVersionRef"
             },
@@ -253,13 +272,29 @@
             "type": "string"
           },
           "object_count": {
-            "description": "Distinct keys removed.",
+            "description": "Distinct keys B2 confirmed as deleted.",
             "title": "Object Count",
             "type": "integer"
           },
+          "remaining": {
+            "description": "Versions still present when re-listed.",
+            "items": {
+              "$ref": "#/components/schemas/ObjectVersionRef"
+            },
+            "title": "Remaining",
+            "type": "array"
+          },
           "remaining_versions": {
-            "title": "Remaining Versions",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Versions still present when re-listed; null when the re-list failed.",
+            "title": "Remaining Versions"
           },
           "requested_at": {
             "format": "date-time",
@@ -280,6 +315,7 @@
             "type": "string"
           },
           "version_count": {
+            "description": "Versions and delete markers the erase planned.",
             "title": "Version Count",
             "type": "integer"
           }
@@ -294,7 +330,8 @@
           "remaining_versions",
           "status",
           "audit_key",
-          "deleted"
+          "deleted",
+          "remaining"
         ],
         "title": "EraseAuditRecord",
         "type": "object"

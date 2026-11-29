@@ -77,7 +77,7 @@ class ManifestStore:
     def prune(self, user: str) -> int:
         """Delete every version of the manifest except the latest one."""
         stale = [v for v in self._store.key_versions(manifest_key(user)) if not v.is_latest]
-        return self._store.delete_versions(stale) if stale else 0
+        return len(self._store.delete_versions(stale)) if stale else 0
 
     def append_many(self, user: str, records: list[ImageRecord]) -> None:
         self.update(user, lambda rs: [*rs, *records])

@@ -30,6 +30,12 @@ class ArchiveMove(ResponseModel):
     created_at: datetime
 
 
+class ObjectVersionRef(ResponseModel):
+    key: str
+    version_id: str
+    is_delete_marker: bool
+
+
 class AgeFailure(ResponseModel):
     user: str
     image_id: str
@@ -52,6 +58,14 @@ class AgeJobResult(ResponseModel):
         description="Noncurrent versions under referenced archive keys, left by a re-copy, "
         "removed (0 on a dry run).",
     )
+    orphan_keys: list[str] = Field(
+        default_factory=list,
+        description="Unreferenced keys the sweep removed, or would remove on a dry run.",
+    )
+    stale_versions: list[ObjectVersionRef] = Field(
+        default_factory=list,
+        description="Noncurrent archive versions the sweep pruned, or would prune on a dry run.",
+    )
     failures: list[AgeFailure] = Field(
         default_factory=list,
         description="Images that could not be moved; they stay recent and the run continues.",
@@ -63,12 +77,6 @@ class AgeJobResult(ResponseModel):
 
 class EraseRequest(BaseModel):
     dry_run: bool = True
-
-
-class ObjectVersionRef(ResponseModel):
-    key: str
-    version_id: str
-    is_delete_marker: bool
 
 
 class EraseResult(ResponseModel):
@@ -90,9 +98,16 @@ class EraseAuditRecord(ResponseModel):
     user: str
     requested_at: datetime
     completed_at: datetime
-    version_count: int
-    object_count: int = Field(description="Distinct keys removed.")
-    remaining_versions: int
+    version_count: int = Field(description="Versions and delete markers the erase planned.")
+    object_count: int = Field(description="Distinct keys B2 confirmed as deleted.")
+    remaining_versions: int | None = Field(
+        description="Versions still present when re-listed; null when the re-list failed."
+    )
     status: EraseStatus
     audit_key: str
-    deleted: list[ObjectVersionRef] = Field(default_factory=list)
+    deleted: list[ObjectVersionRef] = Field(
+        default_factory=list, description="Only the versions B2 confirmed as deleted."
+    )
+    remaining: list[ObjectVersionRef] = Field(
+        default_factory=list, description="Versions still present when re-listed."
+    )

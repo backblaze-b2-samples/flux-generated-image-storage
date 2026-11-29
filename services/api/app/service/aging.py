@@ -12,10 +12,13 @@ Each user is processed under the user's lock (`ManifestStore.locked`), the same
 exclusion erase and single-image delete hold, and the manifest is read inside
 it, so no move works from a stale snapshot. A user being erased is skipped.
 
-An applied run then sweeps the user's recent and archive prefixes: objects no
+Each run then sweeps the user's recent and archive prefixes: objects no
 manifest line references (a crashed or failed move), older than a grace window,
 are removed with every version, and noncurrent versions under referenced
-archive keys (a re-copy) are pruned. Re-running is idempotent.
+archive keys (a re-copy) are pruned. A dry run lists the same candidates and
+deletes nothing. An all-users run also finds users from the output prefixes, so
+the outputs of a user whose manifest is gone are swept too. Re-running is
+idempotent.
 
 Age is measured from the manifest's `created_at`, never from LastModified,
 because a copy resets LastModified. `as_of` overrides the clock.
@@ -31,7 +34,7 @@ from app.repo.output_store import OutputStore
 from app.service.errors import InvalidRequestError
 from app.service.images import check_user, utcnow
 from app.types.images import ImageRecord
-from app.types.lifecycle import AgeFailure, AgeJobResult, ArchiveMove
+from app.types.lifecycle import AgeFailure, AgeJobResult, ArchiveMove, ObjectVersionRef
 
 logger = logging.getLogger(__name__)
 
@@ -78,7 +81,7 @@ class AgingService:
             as_of=now, cutoff=now - timedelta(days=days), older_than_days=days,
             dry_run=dry_run, moves=[], kept_count=0, orphans_removed=0,
         )
-        for name in [user] if user else self.manifests.list_users():
+        for name in [user] if user else self._all_users():
             with self.manifests.locked(name):
                 if self.is_erasing(name):
                     result.skipped_users.append(name)
@@ -90,6 +93,12 @@ class AgingService:
             len(result.skipped_users), result.orphans_removed, dry_run,
         )
         return result
+
+    def _all_users(self) -> list[str]:
+        names = set(self.manifests.list_users())
+        for prefix in (layout.RECENT_PREFIX, layout.ARCHIVE_PREFIX):
+            names.update(n for o in self.store.list(prefix) if (n := layout.user_from_output_key(o.key)))
+        return sorted(names)
 
     def _age_user(self, user: str, result: AgeJobResult) -> None:
         recent = [r for r in self.manifests.read(user) if r.tier == "recent"]
@@ -112,8 +121,7 @@ class AgingService:
                 result.failures.append(
                     AgeFailure(user=user, image_id=record.image_id, error=str(e))
                 )
-        if not result.dry_run:
-            self._sweep(user, result)
+        self._sweep(user, result)
 
     def _move(self, record: ImageRecord) -> bool:
         """Move one image. False when its manifest line vanished during the copy."""
@@ -126,9 +134,15 @@ class AgingService:
             raise RuntimeError(
                 f"Archive copy of {record.image_id} failed verification; recent copy kept"
             )
+        source_sidecar = self.store.head(record.metadata_key)
         self.store.copy(record.metadata_key, to_json)
-        if self.store.head(to_json) is None:
-            raise RuntimeError(f"Sidecar copy of {record.image_id} missing; recent copy kept")
+        copied_sidecar = self.store.head(to_json)
+        if source_sidecar is None or copied_sidecar is None or (
+            copied_sidecar.size != source_sidecar.size
+        ):
+            raise RuntimeError(
+                f"Sidecar copy of {record.image_id} failed verification; recent copy kept"
+            )
         archived = record.model_copy(
             update={
                 "output_key": to_png, "metadata_key": to_json,
@@ -153,7 +167,7 @@ class AgingService:
         return True
 
     def _sweep(self, user: str, result: AgeJobResult) -> None:
-        """Remove unreferenced objects (both tiers) and stale archive versions."""
+        """Remove (or, on a dry run, list) unreferenced objects and stale archive versions."""
         if user in self.busy_users():
             return
         referenced = {
@@ -177,10 +191,17 @@ class AgingService:
                 if v.key in referenced and not v.is_latest
                 and v.key.startswith(layout.ARCHIVE_PREFIX)
             ]
+            result.orphan_keys.extend(sorted(orphans))
+            result.stale_versions.extend(
+                ObjectVersionRef(key=v.key, version_id=v.version_id,
+                                 is_delete_marker=v.is_delete_marker)
+                for v in stale
+            )
             doomed = [v for v in versions if v.key in orphans] + stale
-            if doomed:
-                logger.info("Sweep %s: %d orphan keys, %d stale versions", prefix,
-                            len(orphans), len(stale))
-                self.store.delete_versions(doomed)
+            if result.dry_run or not doomed:
+                continue
+            logger.info("Sweep %s: %d orphan keys, %d stale versions", prefix,
+                        len(orphans), len(stale))
+            self.store.delete_versions(doomed)
             result.orphans_removed += len(orphans)
             result.stale_versions_pruned += len(stale)

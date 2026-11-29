@@ -92,6 +92,10 @@ def test_partial_batch_failure_is_audited_as_incomplete():
     audit = json.loads(s3.body(audit_key))
     assert audit["status"] == "incomplete"
     assert audit["remaining_versions"] == 2  # the two PNGs B2 refused
+    assert {r["key"].rsplit(".", 1)[1] for r in audit["remaining"]} == {"png"}
+    # `deleted` lists only what B2 confirmed: the sidecars and the manifest.
+    assert not any(r["key"].endswith(".png") for r in audit["deleted"])
+    assert len(audit["deleted"]) == audit["version_count"] - 2
     assert s3.versions_under("flux/manifests/alice.jsonl") == []
     assert [r.status for r in services.erase.audit_records("alice")] == ["incomplete"]
 
@@ -177,3 +181,54 @@ def test_submit_queued_before_the_erase_wins_and_the_erase_is_refused():
     services.jobs.wait_idle(10)
     assert services.erase.erase("alice", dry_run=False).status == "completed"
     assert s3.versions_under("flux/outputs/recent/alice/") == []
+
+
+def test_transport_error_mid_batch_still_writes_the_audit(monkeypatch):
+    from app.repo import output_store
+
+    monkeypatch.setattr(output_store, "_DELETE_BATCH", 2)
+    services, s3, _, _ = make_services()
+    generate(services, "alice", 2)  # 2 PNGs + 2 sidecars + manifest = 5 versions
+    s3.transport_error_on_delete_call = 2
+    with pytest.raises(EraseIncompleteError) as err:
+        services.erase.erase("alice", dry_run=False)
+    audit = json.loads(s3.body(err.value.audit_key))
+    assert audit["status"] == "incomplete"
+    assert len(audit["deleted"]) == 2  # only the first batch was confirmed
+    assert audit["remaining_versions"] == 3 and len(audit["remaining"]) == 3
+
+
+def test_later_batches_still_run_after_a_refused_one(monkeypatch):
+    from app.repo import output_store
+
+    monkeypatch.setattr(output_store, "_DELETE_BATCH", 1)
+    services, s3, _, _ = make_services()
+    generate(services, "alice", 1)
+    s3.fail_delete_for.add(".png")
+    with pytest.raises(EraseIncompleteError) as err:
+        services.erase.erase("alice", dry_run=False)
+    audit = json.loads(s3.body(err.value.audit_key))
+    assert audit["remaining_versions"] == 1
+    assert len(audit["deleted"]) == 2  # sidecar and manifest batches still ran
+
+
+def test_failed_relist_writes_an_incomplete_audit_with_unknown_remaining():
+    services, s3, _, _ = make_services()
+    generate(services, "alice", 1)
+    s3.fail_list_versions_after = s3._list_version_calls + 3  # the plan's three listings
+    with pytest.raises(EraseIncompleteError) as err:
+        services.erase.erase("alice", dry_run=False)
+    assert "unknown number" in err.value.detail
+    audit = json.loads(s3.body(err.value.audit_key))
+    assert audit["status"] == "incomplete" and audit["remaining_versions"] is None
+    assert len(audit["deleted"]) == audit["version_count"]
+
+
+def test_audit_write_failure_still_answers_incomplete(caplog):
+    services, s3, _, _ = make_services()
+    generate(services, "alice", 1)
+    s3.fail_put_for.add(".json")
+    with pytest.raises(EraseIncompleteError) as err:
+        services.erase.erase("alice", dry_run=False)
+    assert "could not be written" in err.value.detail
+    assert "AUDIT WRITE FAILED" in caplog.text

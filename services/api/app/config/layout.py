@@ -83,6 +83,15 @@ def user_from_manifest_key(key: str) -> str | None:
     return name if is_valid_user(name) else None
 
 
+def user_from_output_key(key: str) -> str | None:
+    """The user segment of a key under outputs/recent/ or outputs/archive/."""
+    for prefix in (RECENT_PREFIX, ARCHIVE_PREFIX):
+        if key.startswith(prefix):
+            name = key[len(prefix) :].split("/", 1)[0]
+            return name if is_valid_user(name) else None
+    return None
+
+
 def erase_audit_key(erase_id: str, at: datetime) -> str:
     return f"{ERASE_AUDIT_PREFIX}{at.strftime('%Y-%m-%d')}/{erase_id}.json"
 

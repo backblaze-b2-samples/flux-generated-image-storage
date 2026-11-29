@@ -4,11 +4,17 @@ Order: refuse while a job targets the user -> take the user's manifest lock ->
 list every version and delete marker under outputs/recent/<user>/,
 outputs/archive/<user>/ and the exact manifest key. A dry run returns that list
 and deletes nothing. Applying batch-deletes by VersionId, lists again, and
-writes `flux/audit/erase/<date>/<erase_id>.json` with `remaining_versions`.
-Anything left over makes the status `incomplete` (HTTP 500 with the audit key).
+writes `flux/audit/erase/<date>/<erase_id>.json`.
 
-The audit record holds ids, timestamps, counts and the deleted keys with their
-version ids; never prompts or image bytes. `flux/audit/` is never in scope.
+Once any delete was attempted the audit record is always written, whatever
+failed: B2 refusing part of a batch, a transport error mid-batch, or the
+re-list itself. Anything left over (or a re-list that could not run) makes the
+status `incomplete`, and the API answers 500 naming the audit key. If even the
+audit write fails, a structured error log carries the erase id and the plan.
+
+The audit record holds ids, timestamps, counts, the versions B2 confirmed as
+deleted and any that remain; never prompts or image bytes. `flux/audit/` is
+never in scope.
 """
 
 import logging
@@ -20,7 +26,7 @@ from datetime import datetime
 from app.config import layout
 from app.repo.audit_store import AuditStore
 from app.repo.manifest_store import ManifestStore
-from app.repo.output_store import ObjectVersion, OutputStore
+from app.repo.output_store import BatchDeleteError, ObjectVersion, OutputStore
 from app.service.errors import ConflictError, EraseIncompleteError
 from app.service.images import check_user, utcnow
 from app.types.lifecycle import EraseAuditRecord, EraseResult, ObjectVersionRef
@@ -89,45 +95,84 @@ class EraseService:
             self._erasing.add(user)
         try:
             with self.manifests.locked(user):
-                versions = self.scope_versions(user)
-                refs = [_ref(v) for v in versions]
+                planned = [_ref(v) for v in self.scope_versions(user)]
                 if dry_run:
                     return EraseResult(
-                        erase_id=erase_id, user=user, dry_run=True, versions=refs,
-                        version_count=len(refs), manifest_key=manifest, status="planned",
+                        erase_id=erase_id, user=user, dry_run=True, versions=planned,
+                        version_count=len(planned), manifest_key=manifest, status="planned",
                     )
-                try:
-                    self.store.delete_versions(versions)
-                except RuntimeError:
-                    # B2 refused part of the batch. Never stop here: re-list and
-                    # audit what is left, so a partial erase is recorded as one.
-                    logger.error("Erase %s: batch delete failed", erase_id, exc_info=True)
-                remaining = len(self.scope_versions(user))
+                confirmed, remaining = self._delete_and_relist(user, erase_id, planned)
         finally:
             with self._guard:
                 self._erasing.discard(user)
+        return self._finish(user, erase_id, requested_at, planned, confirmed, remaining)
 
-        status = "completed" if remaining == 0 else "incomplete"
+    def _delete_and_relist(
+        self, user: str, erase_id: str, planned: list[ObjectVersionRef]
+    ) -> tuple[set[tuple[str, str]], list[ObjectVersionRef] | None]:
+        """Delete the plan, then re-list. Never raises: failures become audit data."""
+        targets = [
+            ObjectVersion(r.key, r.version_id, r.is_delete_marker, False, None) for r in planned
+        ]
+        try:
+            confirmed = set(self.store.delete_versions(targets))
+        except BatchDeleteError as e:
+            logger.error("Erase %s: %s", erase_id, e)
+            confirmed = set(e.deleted)
+        except Exception:
+            logger.error("Erase %s: batch delete failed", erase_id, exc_info=True)
+            confirmed = set()
+        try:
+            remaining = [_ref(v) for v in self.scope_versions(user)]
+        except Exception:
+            logger.error("Erase %s: re-list failed; remaining unknown", erase_id, exc_info=True)
+            remaining = None
+        return confirmed, remaining
+
+    def _finish(
+        self,
+        user: str,
+        erase_id: str,
+        requested_at: datetime,
+        planned: list[ObjectVersionRef],
+        confirmed: set[tuple[str, str]],
+        remaining: list[ObjectVersionRef] | None,
+    ) -> EraseResult:
+        deleted = [r for r in planned if (r.key, r.version_id) in confirmed]
+        left = None if remaining is None else len(remaining)
+        status = "completed" if left == 0 else "incomplete"
         audit_key = layout.erase_audit_key(erase_id, requested_at)
-        self.audit.write(
-            EraseAuditRecord(
-                erase_id=erase_id, user=user, requested_at=requested_at,
-                completed_at=self.clock(), version_count=len(refs),
-                object_count=len({r.key for r in refs}), remaining_versions=remaining,
-                status=status, audit_key=audit_key, deleted=refs,
-            )
+        record = EraseAuditRecord(
+            erase_id=erase_id, user=user, requested_at=requested_at,
+            completed_at=self.clock(), version_count=len(planned),
+            object_count=len({r.key for r in deleted}), remaining_versions=left,
+            status=status, audit_key=audit_key, deleted=deleted, remaining=remaining or [],
         )
-        logger.info("Erase %s: user=%s versions=%d remaining=%d", erase_id, user, len(refs),
-                    remaining)
-        if remaining:
+        try:
+            self.audit.write(record)
+        except Exception:
+            logger.error(
+                "Erase %s: AUDIT WRITE FAILED user=%s planned=%s confirmed=%d remaining=%s",
+                erase_id, user,
+                [f"{r.key}@{r.version_id}" for r in planned], len(deleted), left,
+                exc_info=True,
+            )
             raise EraseIncompleteError(
-                f"Erase of {user} left {remaining} versions; see audit record {audit_key}",
+                f"Erase {erase_id} of {user} ran, but its audit record could not be written "
+                f"to {audit_key}; see the API log",
                 audit_key,
+            ) from None
+        logger.info("Erase %s: user=%s planned=%d deleted=%d remaining=%s", erase_id, user,
+                    len(planned), len(deleted), left)
+        if status != "completed":
+            what = "an unknown number of" if left is None else str(left)
+            raise EraseIncompleteError(
+                f"Erase of {user} left {what} versions; see audit record {audit_key}", audit_key
             )
         return EraseResult(
-            erase_id=erase_id, user=user, dry_run=False, versions=refs,
-            version_count=len(refs), manifest_key=manifest, audit_key=audit_key,
-            remaining_versions=0, status="completed",
+            erase_id=erase_id, user=user, dry_run=False, versions=planned,
+            version_count=len(planned), manifest_key=layout.manifest_key(user),
+            audit_key=audit_key, remaining_versions=0, status="completed",
         )
 
     def audit_records(self, user: str | None = None) -> list[EraseAuditRecord]:

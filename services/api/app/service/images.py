@@ -204,5 +204,5 @@ class ImageService:
             # the age job removes), never a manifest entry pointing at nothing.
             self.manifests.remove(user, image_id)
             versions = [v for key in keys for v in self.store.key_versions(key)]
-            deleted = self.store.delete_versions(versions)
+            deleted = len(self.store.delete_versions(versions))
         return DeleteImageResponse(image_id=image_id, deleted_keys=keys, deleted_versions=deleted)

@@ -141,10 +141,28 @@ export function ArchiveForm({ initialUser, initialDays }: { initialUser?: string
             <p className="px-5 py-3 text-xs text-muted-foreground">
               Cutoff {formatDate(result.cutoff)} ({result.older_than_days} days before{" "}
               {formatDate(result.as_of)}). {result.kept_count} recent output
-              {result.kept_count === 1 ? "" : "s"} stay; {result.orphans_removed} orphan
-              {result.orphans_removed === 1 ? "" : "s"} removed; {result.stale_versions_pruned} stale
-              archive version{result.stale_versions_pruned === 1 ? "" : "s"} pruned.
+              {result.kept_count === 1 ? "" : "s"} stay.
             </p>
+            {(result.orphan_keys.length > 0 || result.stale_versions.length > 0) && (
+              <div className="mx-5 mb-3 space-y-1 rounded-md border border-border p-3">
+                <p className="text-sm font-medium">
+                  Sweep {result.dry_run ? "would remove" : "removed"} {result.orphan_keys.length}{" "}
+                  unreferenced object{result.orphan_keys.length === 1 ? "" : "s"} and{" "}
+                  {result.stale_versions.length} stale archive version
+                  {result.stale_versions.length === 1 ? "" : "s"}
+                </p>
+                <ul className="max-h-40 overflow-auto font-mono text-xs">
+                  {result.orphan_keys.map((key) => (
+                    <li key={key} className="break-all">{key}</li>
+                  ))}
+                  {result.stale_versions.map((v) => (
+                    <li key={`${v.key}@${v.version_id}`} className="break-all">
+                      {v.key} <span className="text-muted-foreground">@{v.version_id}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {result.skipped_users.length > 0 && (
               <p className="px-5 pb-3 text-xs text-muted-foreground">
                 Skipped while being erased:{" "}

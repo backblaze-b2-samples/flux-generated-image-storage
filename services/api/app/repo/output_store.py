@@ -18,7 +18,7 @@ from datetime import datetime
 from typing import Any
 
 from boto3.s3.transfer import TransferConfig
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 from app.repo.list_cache import invalidate as _invalidate_list_cache
 
@@ -52,6 +52,18 @@ class ObjectVersion:
     is_delete_marker: bool
     is_latest: bool
     last_modified: datetime | None
+
+
+class BatchDeleteError(RuntimeError):
+    """Some versions were not deleted. `deleted` holds the (key, version_id) pairs
+    B2 confirmed; `failed` the pairs it refused or that were never attempted."""
+
+    def __init__(
+        self, message: str, deleted: list[tuple[str, str]], failed: list[tuple[str, str]]
+    ):
+        super().__init__(message)
+        self.deleted = deleted
+        self.failed = failed
 
 
 def _is_not_found(err: ClientError) -> bool:
@@ -155,7 +167,7 @@ class OutputStore:
                 kwargs["KeyMarker"] = r.get("NextKeyMarker")
                 if r.get("NextVersionIdMarker"):
                     kwargs["VersionIdMarker"] = r["NextVersionIdMarker"]
-        except ClientError as e:
+        except (ClientError, BotoCoreError) as e:
             raise RuntimeError(f"B2 list versions failed for '{prefix}': {e}") from e
         return out
 
@@ -163,28 +175,48 @@ class OutputStore:
         """Every version of exactly `key` (listed by prefix, filtered to the key)."""
         return [v for v in self.list_versions(key) if v.key == key]
 
-    def delete_versions(self, versions: Iterable[ObjectVersion]) -> int:
-        """Batch-delete by VersionId. Returns how many B2 confirmed."""
-        items = [{"Key": v.key, "VersionId": v.version_id} for v in versions]
-        deleted = 0
+    def delete_versions(self, versions: Iterable[ObjectVersion]) -> list[tuple[str, str]]:
+        """Batch-delete by VersionId, through every batch. Returns the confirmed pairs.
+
+        A batch B2 partly refuses does not stop the run: its errors are collected
+        and the next batch still goes. A transport error (timeout, lost
+        connection) stops it, since later batches would fail the same way. Either
+        way the caller gets one BatchDeleteError with what was and was not deleted.
+        """
+        items = [(v.key, v.version_id) for v in versions]
+        deleted: list[tuple[str, str]] = []
+        failed: list[tuple[str, str]] = []
+        first_error = ""
         for start in range(0, len(items), _DELETE_BATCH):
             batch = items[start : start + _DELETE_BATCH]
+            request = [{"Key": k, "VersionId": vid} for k, vid in batch]
             try:
                 r = self._client.delete_objects(
-                    Bucket=self._bucket, Delete={"Objects": batch, "Quiet": False}
+                    Bucket=self._bucket, Delete={"Objects": request, "Quiet": False}
                 )
             except ClientError as e:
-                raise RuntimeError(f"B2 batch delete failed: {e}") from e
-            deleted += len(r.get("Deleted", []))
-            errors = r.get("Errors", [])
-            if errors:
-                first = errors[0]
-                raise RuntimeError(
-                    f"B2 batch delete left {len(errors)} versions: "
-                    f"{first.get('Key')} ({first.get('Code')}: {first.get('Message')})"
+                failed.extend(batch)
+                first_error = first_error or f"B2 batch delete failed: {e}"
+                continue
+            except BotoCoreError as e:
+                failed.extend(items[start:])
+                first_error = first_error or f"B2 batch delete interrupted: {e}"
+                break
+            deleted.extend(
+                (d["Key"], str(d.get("VersionId") or "null")) for d in r.get("Deleted", [])
+            )
+            for err in r.get("Errors", []):
+                failed.append((err.get("Key", ""), str(err.get("VersionId") or "null")))
+                first_error = first_error or (
+                    f"B2 refused {err.get('Key')} ({err.get('Code')}: {err.get('Message')})"
                 )
         if items:
             _invalidate_list_cache()
+        if failed:
+            raise BatchDeleteError(
+                f"{len(failed)} of {len(items)} versions not deleted; {first_error}",
+                deleted, failed,
+            )
         return deleted
 
     def presign_inline_png(self, key: str, expires_in: int) -> str:

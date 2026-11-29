@@ -128,3 +128,47 @@ def test_sweep_removes_archive_orphans_and_prunes_stale_archive_versions():
     assert s3.versions_under(orphan) == []
     assert len(s3.versions_under(moved.output_key)) == 1
     assert services.links.link("alice", record.image_id).key == moved.output_key
+
+
+def test_all_users_run_sweeps_outputs_of_a_user_without_a_manifest():
+    services, s3, _, clock = make_services()
+    ghost = "flux/outputs/recent/ghost/2026-03-15/20260315T120000Z-0000beef.png"
+    services.images.store.put(ghost, b"x", "image/png")
+    clock.advance(minutes=11)
+    preview = services.aging.age(dry_run=True)
+    assert preview.orphan_keys == [ghost] and preview.orphans_removed == 0
+    assert s3.versions_under(ghost)  # a dry run deletes nothing
+    applied = services.aging.age(dry_run=False)
+    assert applied.orphan_keys == [ghost] and applied.orphans_removed == 1
+    assert s3.versions_under(ghost) == []
+
+
+def test_dry_run_lists_stale_archive_versions_without_pruning():
+    services, s3, _, clock = make_services()
+    (record,) = generate(services, "alice", 1)
+    services.aging.age(as_of=clock.now + LATER, dry_run=False)
+    moved = services.images.get("alice", record.image_id)
+    services.images.store.put(moved.output_key, s3.body(moved.output_key), "image/png",
+                              dict(s3.latest(moved.output_key).metadata))
+    preview = services.aging.age(dry_run=True)
+    assert [v.key for v in preview.stale_versions] == [moved.output_key]
+    assert preview.stale_versions_pruned == 0
+    assert len(s3.versions_under(moved.output_key)) == 2
+
+
+def test_sidecar_copy_with_the_wrong_size_fails_that_move():
+    services, _s3, _, clock = make_services()
+    (record,) = generate(services, "alice", 1)
+    store = services.images.store
+    original = store.copy
+
+    def copy(src, dst):
+        original(src, dst)
+        if dst.endswith(".json"):
+            store.put(dst, b"{}", "application/json")  # truncated sidecar
+
+    store.copy = copy
+    result = services.aging.age(as_of=clock.now + LATER, dry_run=False)
+    assert [f.image_id for f in result.failures] == [record.image_id]
+    assert "Sidecar" in result.failures[0].error
+    assert services.images.get("alice", record.image_id).tier == "recent"
