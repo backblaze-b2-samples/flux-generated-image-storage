@@ -1,0 +1,18 @@
+# Model stack for real generation, installed on top of requirements.lock:
+#   .venv/bin/pip install -r requirements-model.txt
+# Kept out of requirements.txt / requirements.lock on purpose: the API boots,
+# the unit tests and CI run without torch (repo/flux_pipeline.py imports it
+# lazily). Every line is a bounded window, not a floating lower bound, so a
+# fresh GPU host resolves a stack this sample was written against; widen a
+# bound only after re-running `pnpm gpu:preflight` and `pnpm test:live:gpu`.
+# diffusers is held to its current release line (0.43): GGUF loading through
+# GGUFQuantizationConfig needs 0.32 or later.
+# On Linux x86_64, the default torch wheel from PyPI is the CUDA build.
+torch>=2.6,<2.16
+diffusers>=0.43,<0.44
+transformers>=4.51,<6
+accelerate>=1.6,<2
+huggingface-hub>=0.34,<3
+sentencepiece>=0.2,<0.3
+protobuf>=4.25,<8
+gguf>=0.10,<1

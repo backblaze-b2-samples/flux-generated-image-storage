@@ -1,5 +1,5 @@
 {
-  "name": "@vibe-coding-starter-kit/web",
+  "name": "@flux-generated-image-storage/web",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -24,7 +24,7 @@
     "@radix-ui/react-switch": "^1.2.6",
     "@tanstack/react-query": "^5.100.7",
     "@tanstack/react-table": "^8.21.3",
-    "@vibe-coding-starter-kit/shared": "workspace:*",
+    "@flux-generated-image-storage/shared": "workspace:*",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
@@ -34,7 +34,6 @@
     "radix-ui": "^1.4.3",
     "react": "19.2.3",
     "react-dom": "19.2.3",
-    "react-dropzone": "^15.0.0",
     "react-hook-form": "^7.73.1",
     "recharts": "2.15.4",
     "sonner": "^2.0.7",

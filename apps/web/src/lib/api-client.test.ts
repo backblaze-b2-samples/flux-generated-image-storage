@@ -6,8 +6,11 @@ import {
   getDownloadUrl,
   getFile,
   getFileDetail,
+  createImageLink,
+  eraseUser,
+  fillPath,
+  getImages,
   getPreviewUrl,
-  uploadFile,
 } from "./api-client";
 
 type FileKeyOperation = {
@@ -34,7 +37,7 @@ const operations: FileKeyOperation[] = [
       "reports/download",
       "reports/preview",
       "../secret.txt",
-      "uploads/%2e%2e/secret.txt",
+      "flux/%2e%2e/secret.txt",
     ].map((key) => ({ key })),
   },
   {
@@ -43,7 +46,7 @@ const operations: FileKeyOperation[] = [
     method: "GET",
     name: "getDownloadUrl",
     path: "/files-by-key/download",
-    unsafeFallbackKeys: ["../secret.txt", "uploads/%2e%2e/secret.txt"].map((key) => ({
+    unsafeFallbackKeys: ["../secret.txt", "flux/%2e%2e/secret.txt"].map((key) => ({
       key,
     })),
   },
@@ -53,7 +56,7 @@ const operations: FileKeyOperation[] = [
     method: "GET",
     name: "getPreviewUrl",
     path: "/files-by-key/preview",
-    unsafeFallbackKeys: ["../secret.txt", "uploads/%2e%2e/secret.txt"].map((key) => ({
+    unsafeFallbackKeys: ["../secret.txt", "flux/%2e%2e/secret.txt"].map((key) => ({
       key,
     })),
   },
@@ -63,7 +66,7 @@ const operations: FileKeyOperation[] = [
     method: "DELETE",
     name: "deleteFile",
     path: "/files-by-key",
-    unsafeFallbackKeys: ["../secret.txt", "uploads/%2e%2e/secret.txt"].map((key) => ({
+    unsafeFallbackKeys: ["../secret.txt", "flux/%2e%2e/secret.txt"].map((key) => ({
       key,
     })),
   },
@@ -74,7 +77,7 @@ const keyCases = [
   "folder/file #1?.txt",
   "folder/100% complete.txt",
   "../secret.txt",
-  "uploads/%2e%2e/secret.txt",
+  "flux/%2e%2e/secret.txt",
   "stats",
   "stats/activity",
   "tenant-a/reports/download",
@@ -143,7 +146,7 @@ describe.each(operations)(
     });
 
     it("falls back to the legacy route when the query route is unavailable", async () => {
-      const key = "uploads/report final.txt";
+      const key = "flux/report final.txt";
       fetchMock
         .mockResolvedValueOnce(errorResponse(404, "Not Found"))
         .mockResolvedValueOnce(jsonResponse({ key }));
@@ -206,7 +209,7 @@ describe("getFileDetail", () => {
   it("does not fall back on 404: it surfaces the error in one request", async () => {
     fetchMock.mockResolvedValueOnce(errorResponse(404, "Not Found"));
 
-    await expect(getFileDetail("uploads/gone.png")).rejects.toMatchObject({
+    await expect(getFileDetail("flux/gone.png")).rejects.toMatchObject({
       status: 404,
     });
 
@@ -214,63 +217,31 @@ describe("getFileDetail", () => {
   });
 });
 
-// A blocked browser→B2 PUT is the one failure a deployer hits first, and XHR
-// reports it as a contentless `error` event. The message therefore has to name
-// bucket CORS: pointing at the API instead sends people to a clean 200 in the
-// API log and wastes the debugging session.
-describe("uploadFile: direct-to-B2 PUT failure", () => {
-  class BlockedXhr {
-    static instances: BlockedXhr[] = [];
-    upload = { addEventListener: vi.fn() };
-    private handlers: Record<string, (() => void)[]> = {};
-    status = 0;
-
-    constructor() {
-      BlockedXhr.instances.push(this);
-    }
-
-    addEventListener(event: string, handler: () => void) {
-      (this.handlers[event] ??= []).push(handler);
-    }
-
-    open = vi.fn();
-    setRequestHeader = vi.fn();
-
-    send() {
-      // What the browser does when the bucket's CORS rejects the origin.
-      for (const handler of this.handlers.error ?? []) handler();
-    }
-  }
-
-  beforeEach(() => {
-    BlockedXhr.instances = [];
-    vi.stubGlobal("XMLHttpRequest", BlockedXhr);
+describe("lifecycle calls", () => {
+  it("encodes path parameters and refuses a missing one", () => {
+    expect(fillPath("/users/{user}/images/{image_id}", { user: "a b", image_id: "x/y" })).toBe(
+      "/users/a%20b/images/x%2Fy",
+    );
+    expect(() => fillPath("/users/{user}/erase", { user: "" })).toThrow(ApiError);
   });
 
-  it("blames bucket CORS, not the API", async () => {
-    fetchMock.mockResolvedValueOnce(
-      jsonResponse({
-        headers: { "Content-Type": "text/plain" },
-        key: "uploads/note.txt",
-        method: "put",
-        url: "https://s3.example.backblazeb2.com/bucket/uploads/note.txt",
-      })
-    );
+  it("omits empty query parameters when listing images", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ items: [] }));
+    await getImages(undefined, "archive", "");
+    expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/images\?tier=archive$/);
+  });
 
-    const file = new File(["hi"], "note.txt", { type: "text/plain" });
+  it("sends the link TTL and the erase dry-run flag as JSON bodies", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ url: "https://signed" }));
+    await createImageLink("alice", "20260315T120000Z-00000001", 300);
+    const [linkUrl, linkInit] = fetchMock.mock.calls[0];
+    expect(String(linkUrl)).toMatch(/\/users\/alice\/images\/20260315T120000Z-00000001\/link$/);
+    expect(JSON.parse(String(linkInit?.body))).toEqual({ expires_in_seconds: 300 });
 
-    const error = await uploadFile(file).catch((e: unknown) => e);
-
-    expect(error).toBeInstanceOf(ApiError);
-    expect((error as ApiError).status).toBe(0);
-    expect((error as ApiError).message).toMatch(/bucket's CORS/);
-    expect((error as ApiError).message).not.toMatch(/API logs/);
-
-    // The presign succeeded; verify must never run after a failed PUT.
-    expect(
-      fetchMock.mock.calls.some(([input]) =>
-        String(input).includes("/upload/verify")
-      )
-    ).toBe(false);
+    fetchMock.mockResolvedValueOnce(jsonResponse({ status: "planned" }));
+    await eraseUser("alice", true);
+    const [, eraseInit] = fetchMock.mock.calls[1];
+    expect(eraseInit?.method).toBe("POST");
+    expect(JSON.parse(String(eraseInit?.body))).toEqual({ dry_run: true });
   });
 });

@@ -1,0 +1,85 @@
+"""Per-user JSONL manifests at `flux/manifests/<user>.jsonl`.
+
+B2 has no append, so every change is a read-modify-write of the whole file.
+That is safe because the API process is the single writer: each user has its
+own `threading.Lock`, and every mutation goes through `update()` under it.
+Running a second API process (or the CLI against a live API) for the same user
+could lose an update; see docs/RELIABILITY.md.
+
+Each rewrite adds a version in B2, and the old version still holds the old
+prompts. After a successful write, every superseded version of the manifest key
+is deleted, so a prompt removed from the manifest does not linger.
+"""
+
+import json
+import threading
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+
+from app.config.layout import MANIFEST_PREFIX, manifest_key, user_from_manifest_key
+from app.repo.output_store import OutputStore
+from app.types.images import ImageRecord
+
+_locks: dict[str, threading.Lock] = {}
+_locks_guard = threading.Lock()
+
+
+def _lock_for(user: str) -> threading.Lock:
+    with _locks_guard:
+        return _locks.setdefault(user, threading.Lock())
+
+
+def encode_lines(records: list[ImageRecord]) -> bytes:
+    return "".join(r.model_dump_json() + "\n" for r in records).encode("utf-8")
+
+
+def decode_lines(data: bytes) -> list[ImageRecord]:
+    return [
+        ImageRecord.model_validate(json.loads(line))
+        for line in data.decode("utf-8").splitlines()
+        if line.strip()
+    ]
+
+
+class ManifestStore:
+    def __init__(self, store: OutputStore):
+        self._store = store
+
+    @contextmanager
+    def locked(self, user: str) -> Iterator[None]:
+        """Hold the user's writer lock (erase uses it to exclude manifest writes)."""
+        with _lock_for(user):
+            yield
+
+    def read(self, user: str) -> list[ImageRecord]:
+        data = self._store.get(manifest_key(user))
+        return decode_lines(data) if data else []
+
+    def update(
+        self, user: str, change: Callable[[list[ImageRecord]], list[ImageRecord]]
+    ) -> list[ImageRecord]:
+        """Apply `change` to the current lines and write the result, atomically per user."""
+        with _lock_for(user):
+            records = change(self.read(user))
+            key = manifest_key(user)
+            if records:
+                self._store.put(key, encode_lines(records), "application/x-ndjson")
+                self.prune(user)
+            else:
+                self._store.delete_versions(self._store.key_versions(key))
+            return records
+
+    def prune(self, user: str) -> int:
+        """Delete every version of the manifest except the latest one."""
+        stale = [v for v in self._store.key_versions(manifest_key(user)) if not v.is_latest]
+        return self._store.delete_versions(stale) if stale else 0
+
+    def append_many(self, user: str, records: list[ImageRecord]) -> None:
+        self.update(user, lambda rs: [*rs, *records])
+
+    def remove(self, user: str, image_id: str) -> None:
+        self.update(user, lambda rs: [r for r in rs if r.image_id != image_id])
+
+    def list_users(self) -> list[str]:
+        names = (user_from_manifest_key(o.key) for o in self._store.list(MANIFEST_PREFIX))
+        return sorted(n for n in names if n)

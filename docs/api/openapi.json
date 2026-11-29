@@ -1,23 +1,139 @@
 {
   "components": {
     "schemas": {
-      "DailyUploadCount": {
-        "description": "One day's upload count, for the dashboard activity chart.",
+      "AgeJobRequest": {
         "properties": {
-          "date": {
-            "title": "Date",
+          "as_of": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Clock override; a future date previews aging.",
+            "title": "As Of"
+          },
+          "dry_run": {
+            "default": true,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "older_than_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Defaults to ARCHIVE_AFTER_DAYS.",
+            "title": "Older Than Days"
+          },
+          "user": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Omit for all users.",
+            "title": "User"
+          }
+        },
+        "title": "AgeJobRequest",
+        "type": "object"
+      },
+      "AgeJobResult": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
             "type": "string"
           },
-          "uploads": {
-            "title": "Uploads",
+          "cutoff": {
+            "format": "date-time",
+            "title": "Cutoff",
+            "type": "string"
+          },
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "kept_count": {
+            "description": "Recent outputs younger than the cutoff.",
+            "title": "Kept Count",
+            "type": "integer"
+          },
+          "moves": {
+            "items": {
+              "$ref": "#/components/schemas/ArchiveMove"
+            },
+            "title": "Moves",
+            "type": "array"
+          },
+          "older_than_days": {
+            "title": "Older Than Days",
+            "type": "integer"
+          },
+          "orphans_removed": {
+            "description": "Recent objects no manifest line references, removed (0 on a dry run).",
+            "title": "Orphans Removed",
             "type": "integer"
           }
         },
         "required": [
-          "date",
-          "uploads"
+          "as_of",
+          "cutoff",
+          "older_than_days",
+          "dry_run",
+          "moves",
+          "kept_count",
+          "orphans_removed"
         ],
-        "title": "DailyUploadCount",
+        "title": "AgeJobResult",
+        "type": "object"
+      },
+      "ArchiveMove": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "from_key": {
+            "title": "From Key",
+            "type": "string"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "to_key": {
+            "title": "To Key",
+            "type": "string"
+          },
+          "user": {
+            "title": "User",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user",
+          "image_id",
+          "from_key",
+          "to_key",
+          "created_at"
+        ],
+        "title": "ArchiveMove",
         "type": "object"
       },
       "DeleteFileResponse": {
@@ -37,6 +153,188 @@
           "key"
         ],
         "title": "DeleteFileResponse",
+        "type": "object"
+      },
+      "DeleteImageResponse": {
+        "properties": {
+          "deleted_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Deleted Keys",
+            "type": "array"
+          },
+          "deleted_versions": {
+            "title": "Deleted Versions",
+            "type": "integer"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_id",
+          "deleted_keys",
+          "deleted_versions"
+        ],
+        "title": "DeleteImageResponse",
+        "type": "object"
+      },
+      "EraseAuditRecord": {
+        "description": "What an applied erase removed. Never holds prompts or image bytes.",
+        "properties": {
+          "audit_key": {
+            "title": "Audit Key",
+            "type": "string"
+          },
+          "completed_at": {
+            "format": "date-time",
+            "title": "Completed At",
+            "type": "string"
+          },
+          "deleted": {
+            "items": {
+              "$ref": "#/components/schemas/ObjectVersionRef"
+            },
+            "title": "Deleted",
+            "type": "array"
+          },
+          "erase_id": {
+            "title": "Erase Id",
+            "type": "string"
+          },
+          "object_count": {
+            "description": "Distinct keys removed.",
+            "title": "Object Count",
+            "type": "integer"
+          },
+          "remaining_versions": {
+            "title": "Remaining Versions",
+            "type": "integer"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "planned",
+              "completed",
+              "incomplete"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "user": {
+            "title": "User",
+            "type": "string"
+          },
+          "version_count": {
+            "title": "Version Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "erase_id",
+          "user",
+          "requested_at",
+          "completed_at",
+          "version_count",
+          "object_count",
+          "remaining_versions",
+          "status",
+          "audit_key",
+          "deleted"
+        ],
+        "title": "EraseAuditRecord",
+        "type": "object"
+      },
+      "EraseRequest": {
+        "properties": {
+          "dry_run": {
+            "default": true,
+            "title": "Dry Run",
+            "type": "boolean"
+          }
+        },
+        "title": "EraseRequest",
+        "type": "object"
+      },
+      "EraseResult": {
+        "properties": {
+          "audit_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audit Key"
+          },
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "erase_id": {
+            "title": "Erase Id",
+            "type": "string"
+          },
+          "manifest_key": {
+            "title": "Manifest Key",
+            "type": "string"
+          },
+          "remaining_versions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining Versions"
+          },
+          "status": {
+            "enum": [
+              "planned",
+              "completed",
+              "incomplete"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "user": {
+            "title": "User",
+            "type": "string"
+          },
+          "version_count": {
+            "title": "Version Count",
+            "type": "integer"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/ObjectVersionRef"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "erase_id",
+          "user",
+          "dry_run",
+          "versions",
+          "version_count",
+          "manifest_key",
+          "audit_key",
+          "remaining_versions",
+          "status"
+        ],
+        "title": "EraseResult",
         "type": "object"
       },
       "FileMetadata": {
@@ -239,6 +537,21 @@
             "description": "PDF-specific: title.",
             "title": "Pdf Title"
           },
+          "png_text": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "PNG-specific: tEXt/iTXt chunks (generated images carry ai_generated, model, model_revision, quantization, seed and image_id). Null otherwise.",
+            "title": "Png Text"
+          },
           "sha256": {
             "title": "Sha256",
             "type": "string"
@@ -269,6 +582,7 @@
           "metadata_warning",
           "image_width",
           "image_height",
+          "png_text",
           "exif",
           "pdf_pages",
           "pdf_author",
@@ -278,71 +592,6 @@
           "bitrate"
         ],
         "title": "FileMetadataDetail",
-        "type": "object"
-      },
-      "FileUploadResponse": {
-        "description": "The stored object as `POST /upload/verify` reports it back.",
-        "properties": {
-          "content_type": {
-            "title": "Content Type",
-            "type": "string"
-          },
-          "filename": {
-            "title": "Filename",
-            "type": "string"
-          },
-          "key": {
-            "title": "Key",
-            "type": "string"
-          },
-          "metadata": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/FileMetadataDetail"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Rich metadata, when extraction succeeded for this type."
-          },
-          "size_bytes": {
-            "title": "Size Bytes",
-            "type": "integer"
-          },
-          "size_human": {
-            "title": "Size Human",
-            "type": "string"
-          },
-          "uploaded_at": {
-            "format": "date-time",
-            "title": "Uploaded At",
-            "type": "string"
-          },
-          "url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Public object URL when the bucket is public, else null.",
-            "title": "Url"
-          }
-        },
-        "required": [
-          "key",
-          "filename",
-          "size_bytes",
-          "size_human",
-          "content_type",
-          "uploaded_at",
-          "url",
-          "metadata"
-        ],
-        "title": "FileUploadResponse",
         "type": "object"
       },
       "FileUrlResponse": {
@@ -358,6 +607,207 @@
           "url"
         ],
         "title": "FileUrlResponse",
+        "type": "object"
+      },
+      "GenerateImagesRequest": {
+        "description": "Text-to-image request. Omitting `seed` picks a random one that is still recorded.",
+        "properties": {
+          "num_images": {
+            "default": 2,
+            "maximum": 4.0,
+            "minimum": 1.0,
+            "title": "Num Images",
+            "type": "integer"
+          },
+          "num_inference_steps": {
+            "default": 4,
+            "maximum": 4.0,
+            "minimum": 1.0,
+            "title": "Num Inference Steps",
+            "type": "integer"
+          },
+          "prompt": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "resolution": {
+            "default": "768",
+            "enum": [
+              "512",
+              "768",
+              "1024",
+              "landscape",
+              "portrait"
+            ],
+            "title": "Resolution",
+            "type": "string"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "maximum": 4294967291.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
+          "user": {
+            "default": "demo-user",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+            "title": "User",
+            "type": "string"
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "title": "GenerateImagesRequest",
+        "type": "object"
+      },
+      "GenerationJob": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "image_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Image Ids",
+            "type": "array"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "links": {
+            "description": "Short-lived links to the new images on success.",
+            "items": {
+              "$ref": "#/components/schemas/PresignedLink"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "num_images": {
+            "title": "Num Images",
+            "type": "integer"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "enum": [
+                  "loading",
+                  "generating",
+                  "saving"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a running job is doing now; null when not running.",
+            "title": "Stage"
+          },
+          "stage_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage Detail"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "integer"
+          },
+          "total_steps": {
+            "title": "Total Steps",
+            "type": "integer"
+          },
+          "user": {
+            "title": "User",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "user",
+          "prompt",
+          "status",
+          "num_images",
+          "stage",
+          "stage_detail",
+          "step",
+          "total_steps",
+          "image_ids",
+          "links",
+          "error",
+          "created_at",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "GenerationJob",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -394,55 +844,393 @@
         "title": "HealthStatus",
         "type": "object"
       },
-      "PresignUploadRequest": {
-        "description": "What the browser declares before uploading directly to B2.",
+      "ImageList": {
         "properties": {
-          "content_type": {
-            "title": "Content Type",
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ImageRecord"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ImageList",
+        "type": "object"
+      },
+      "ImageRecord": {
+        "description": "One manifest line: everything needed to find and explain one image.",
+        "properties": {
+          "ai_generated": {
+            "default": true,
+            "title": "Ai Generated",
+            "type": "boolean"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "batch_index": {
+            "title": "Batch Index",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
             "type": "string"
           },
-          "filename": {
-            "title": "Filename",
+          "device": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device"
+          },
+          "diffusers_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diffusers Version"
+          },
+          "generation_seconds": {
+            "title": "Generation Seconds",
+            "type": "number"
+          },
+          "guidance_scale": {
+            "title": "Guidance Scale",
+            "type": "number"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "metadata_key": {
+            "description": "Current key of the prompt-metadata sidecar JSON.",
+            "title": "Metadata Key",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "model_license": {
+            "title": "Model License",
+            "type": "string"
+          },
+          "model_revision": {
+            "title": "Model Revision",
+            "type": "string"
+          },
+          "num_inference_steps": {
+            "title": "Num Inference Steps",
+            "type": "integer"
+          },
+          "output_key": {
+            "description": "Current key of the PNG, in whichever tier it sits.",
+            "title": "Output Key",
+            "type": "string"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "quantization": {
+            "title": "Quantization",
+            "type": "string"
+          },
+          "schema_version": {
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "integer"
+          },
+          "sha256": {
+            "title": "Sha256",
             "type": "string"
           },
           "size_bytes": {
             "title": "Size Bytes",
             "type": "integer"
+          },
+          "tier": {
+            "enum": [
+              "recent",
+              "archive"
+            ],
+            "title": "Tier",
+            "type": "string"
+          },
+          "torch_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Torch Version"
+          },
+          "user": {
+            "title": "User",
+            "type": "string"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
           }
         },
         "required": [
-          "filename",
-          "content_type",
-          "size_bytes"
+          "schema_version",
+          "image_id",
+          "user",
+          "prompt",
+          "seed",
+          "model",
+          "model_revision",
+          "quantization",
+          "model_license",
+          "diffusers_version",
+          "torch_version",
+          "device",
+          "width",
+          "height",
+          "num_inference_steps",
+          "guidance_scale",
+          "batch_index",
+          "output_key",
+          "metadata_key",
+          "tier",
+          "sha256",
+          "size_bytes",
+          "created_at",
+          "archived_at",
+          "ai_generated",
+          "generation_seconds"
         ],
-        "title": "PresignUploadRequest",
+        "title": "ImageRecord",
         "type": "object"
       },
-      "PresignUploadResponse": {
-        "description": "A short-lived presigned PUT the browser uploads to, plus the exact\nheaders it must send. `Content-Length` and `content-type` are signed into\nthe URL, so B2 rejects a body of any other size or type.",
+      "LinkRequest": {
         "properties": {
-          "content_type": {
-            "title": "Content Type",
+          "expires_in_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Clamped to 60..3600; defaults to PRESIGN_TTL_SECONDS.",
+            "title": "Expires In Seconds"
+          }
+        },
+        "title": "LinkRequest",
+        "type": "object"
+      },
+      "ModelInfo": {
+        "description": "One pinned weight set, and whether it is the one this API loads.",
+        "properties": {
+          "active": {
+            "description": "FLUX_QUANT resolves to this entry on this device.",
+            "title": "Active",
+            "type": "boolean"
+          },
+          "default_resolution": {
+            "title": "Default Resolution",
             "type": "string"
           },
-          "expires_in": {
-            "title": "Expires In",
+          "device": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Device generation runs on (cuda, mps or cpu); null when unknown.",
+            "title": "Device"
+          },
+          "device_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the device could not be determined.",
+            "title": "Device Error"
+          },
+          "gguf_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "GGUF transformer file; null for bf16.",
+            "title": "Gguf File"
+          },
+          "gguf_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gguf Revision"
+          },
+          "hf_repo": {
+            "title": "Hf Repo",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "license": {
+            "title": "License",
+            "type": "string"
+          },
+          "loaded": {
+            "title": "Loaded",
+            "type": "boolean"
+          },
+          "max_batch": {
+            "title": "Max Batch",
             "type": "integer"
           },
-          "headers": {
-            "additionalProperties": {
-              "type": "string"
+          "quantization": {
+            "title": "Quantization",
+            "type": "string"
+          },
+          "resolutions": {
+            "items": {
+              "$ref": "#/components/schemas/ResolutionInfo"
             },
-            "description": "Signed into the URL, so the browser must send them verbatim: B2 answers a mismatch with 403.",
-            "title": "Headers",
-            "type": "object"
+            "title": "Resolutions",
+            "type": "array"
+          },
+          "revision": {
+            "description": "Exact 40-hex commit of the official repository.",
+            "title": "Revision",
+            "type": "string"
+          },
+          "step_options": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Step Options",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "hf_repo",
+          "revision",
+          "license",
+          "quantization",
+          "gguf_file",
+          "gguf_revision",
+          "resolutions",
+          "step_options",
+          "max_batch",
+          "default_resolution",
+          "active",
+          "loaded",
+          "device",
+          "device_error"
+        ],
+        "title": "ModelInfo",
+        "type": "object"
+      },
+      "ObjectVersionRef": {
+        "properties": {
+          "is_delete_marker": {
+            "title": "Is Delete Marker",
+            "type": "boolean"
           },
           "key": {
             "title": "Key",
             "type": "string"
           },
-          "method": {
-            "title": "Method",
+          "version_id": {
+            "title": "Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "version_id",
+          "is_delete_marker"
+        ],
+        "title": "ObjectVersionRef",
+        "type": "object"
+      },
+      "PresignedLink": {
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "expires_in_seconds": {
+            "title": "Expires In Seconds",
+            "type": "integer"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "tier": {
+            "enum": [
+              "recent",
+              "archive"
+            ],
+            "title": "Tier",
             "type": "string"
           },
           "url": {
@@ -451,18 +1239,41 @@
           }
         },
         "required": [
-          "key",
+          "image_id",
           "url",
-          "method",
-          "content_type",
-          "headers",
-          "expires_in"
+          "expires_at",
+          "expires_in_seconds",
+          "key",
+          "tier"
         ],
-        "title": "PresignUploadResponse",
+        "title": "PresignedLink",
+        "type": "object"
+      },
+      "ResolutionInfo": {
+        "properties": {
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "width",
+          "height"
+        ],
+        "title": "ResolutionInfo",
         "type": "object"
       },
       "UploadStats": {
-        "description": "Aggregate bucket figures behind the dashboard stat cards.",
+        "description": "Aggregate bucket figures (object count, bytes, objects written today).",
         "properties": {
           "total_downloads": {
             "title": "Total Downloads",
@@ -493,6 +1304,58 @@
           "total_downloads"
         ],
         "title": "UploadStats",
+        "type": "object"
+      },
+      "UserSummary": {
+        "properties": {
+          "archive_count": {
+            "title": "Archive Count",
+            "type": "integer"
+          },
+          "bytes_stored": {
+            "description": "Bytes of the user's PNGs, from the manifest.",
+            "title": "Bytes Stored",
+            "type": "integer"
+          },
+          "image_count": {
+            "title": "Image Count",
+            "type": "integer"
+          },
+          "last_generated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Generated At"
+          },
+          "manifest_key": {
+            "title": "Manifest Key",
+            "type": "string"
+          },
+          "recent_count": {
+            "title": "Recent Count",
+            "type": "integer"
+          },
+          "user": {
+            "title": "User",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user",
+          "image_count",
+          "recent_count",
+          "archive_count",
+          "bytes_stored",
+          "manifest_key",
+          "last_generated_at"
+        ],
+        "title": "UserSummary",
         "type": "object"
       },
       "ValidationError": {
@@ -534,30 +1397,136 @@
         ],
         "title": "ValidationError",
         "type": "object"
-      },
-      "VerifyUploadRequest": {
-        "description": "Sent after the direct PUT so the API can inspect the stored object.",
-        "properties": {
-          "key": {
-            "title": "Key",
-            "type": "string"
-          }
-        },
-        "required": [
-          "key"
-        ],
-        "title": "VerifyUploadRequest",
-        "type": "object"
       }
     }
   },
   "info": {
-    "description": "Local API for the Vibe Coding Starter Kit template, providing file upload and management backed by Backblaze B2. This contract documents the template's local API, not a hosted public endpoint.",
-    "title": "Vibe Coding Starter Kit API",
+    "description": "Local API for the FLUX Generated Image Storage sample: generates images with FLUX.1 [schnell] on your own GPU, stores every output with its prompt metadata and a per-user manifest, archives outputs by age, serves short-lived links and erases a user's outputs with an audit record, all in Backblaze B2. This contract documents the sample's local API, not a hosted public endpoint.",
+    "title": "FLUX Generated Image Storage API",
     "version": "0.1.0"
   },
   "openapi": "3.1.0",
   "paths": {
+    "/age": {
+      "post": {
+        "description": "Move outputs older than N days to the archive prefix. Dry run by default.",
+        "operationId": "run_age_job_age_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgeJobRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgeJobResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Value not allowed by the registry or key layout"
+          },
+          "404": {
+            "description": "User or image not found"
+          },
+          "409": {
+            "description": "A job targets the user, or the user is being erased"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "description": "Storage request failed"
+          }
+        },
+        "summary": "Run Age Job",
+        "tags": [
+          "archive"
+        ]
+      }
+    },
+    "/audit/erase": {
+      "get": {
+        "description": "Erase audit records, newest first.",
+        "operationId": "list_erase_audit_audit_erase_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EraseAuditRecord"
+                  },
+                  "title": "Response List Erase Audit Audit Erase Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Value not allowed by the registry or key layout"
+          },
+          "404": {
+            "description": "User or image not found"
+          },
+          "409": {
+            "description": "A job targets the user, or the user is being erased"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "description": "Storage request failed"
+          }
+        },
+        "summary": "List Erase Audit",
+        "tags": [
+          "erase"
+        ]
+      }
+    },
     "/files": {
       "get": {
         "operationId": "list_files_endpoint_files_get",
@@ -639,6 +1608,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "409": {
+            "description": "Key under a protected flux/ prefix"
           },
           "422": {
             "content": {
@@ -848,53 +1820,6 @@
         ]
       }
     },
-    "/files/stats/activity": {
-      "get": {
-        "operationId": "upload_activity_endpoint_files_stats_activity_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "days",
-            "required": false,
-            "schema": {
-              "default": 7,
-              "title": "Days",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/DailyUploadCount"
-                  },
-                  "title": "Response Upload Activity Endpoint Files Stats Activity Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Upload Activity Endpoint",
-        "tags": [
-          "files"
-        ]
-      }
-    },
     "/files/{key}": {
       "delete": {
         "operationId": "delete_file_endpoint_files__key__delete",
@@ -919,6 +1844,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "409": {
+            "description": "Key under a protected flux/ prefix"
           },
           "422": {
             "content": {
@@ -1083,6 +2011,222 @@
         ]
       }
     },
+    "/images": {
+      "get": {
+        "description": "Manifest entries across users (or one), newest first; `q` matches prompt or id.",
+        "operationId": "list_images_images_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tier",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "recent",
+                "archive",
+                "all"
+              ],
+              "title": "Tier",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Value not allowed by the registry or key layout"
+          },
+          "404": {
+            "description": "User or image not found"
+          },
+          "409": {
+            "description": "A job targets the user, or the user is being erased"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "description": "Storage request failed"
+          }
+        },
+        "summary": "List Images",
+        "tags": [
+          "images"
+        ]
+      },
+      "post": {
+        "description": "Queue a FLUX.1 [schnell] batch. Poll /jobs/{job_id} for progress and links.",
+        "operationId": "generate_images_images_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateImagesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerationJob"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Value not allowed by the registry or key layout"
+          },
+          "404": {
+            "description": "User or image not found"
+          },
+          "409": {
+            "description": "A job targets the user, or the user is being erased"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "description": "Storage request failed"
+          }
+        },
+        "summary": "Generate Images",
+        "tags": [
+          "images"
+        ]
+      }
+    },
+    "/jobs": {
+      "get": {
+        "description": "Generation jobs held in memory by this API process, newest first.",
+        "operationId": "list_jobs_jobs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/GenerationJob"
+                  },
+                  "title": "Response List Jobs Jobs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Jobs",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/jobs/{job_id}": {
+      "get": {
+        "operationId": "get_job_jobs__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerationJob"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Unknown job id"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Job",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
     "/metrics": {
       "get": {
         "operationId": "metrics_metrics_get",
@@ -1102,57 +2246,90 @@
         ]
       }
     },
-    "/upload/presign": {
-      "post": {
-        "description": "Validate a declared upload and hand back a presigned PUT.\n\nThe browser uploads the bytes straight to B2 with the returned URL, so they\nnever traverse this Function: that is what lifts Vercel's ~4.5 MB payload\nceiling. Size and content-type are signed into the URL (see the service).",
-        "operationId": "presign_upload_upload_presign_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PresignUploadRequest"
-              }
-            }
-          },
-          "required": true
-        },
+    "/models": {
+      "get": {
+        "description": "The pinned FLUX.1 [schnell] weight sets and which one this device loads.",
+        "operationId": "list_models_models_get",
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PresignUploadResponse"
+                  "items": {
+                    "$ref": "#/components/schemas/ModelInfo"
+                  },
+                  "title": "Response List Models Models Get",
+                  "type": "array"
                 }
               }
             },
             "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
           }
         },
-        "summary": "Presign Upload",
+        "summary": "List Models",
         "tags": [
-          "upload"
+          "models"
         ]
       }
     },
-    "/upload/verify": {
+    "/users": {
+      "get": {
+        "description": "Every user with a manifest, with image counts per tier and bytes stored.",
+        "operationId": "list_users_users_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UserSummary"
+                  },
+                  "title": "Response List Users Users Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Value not allowed by the registry or key layout"
+          },
+          "404": {
+            "description": "User or image not found"
+          },
+          "409": {
+            "description": "A job targets the user, or the user is being erased"
+          },
+          "502": {
+            "description": "Storage request failed"
+          }
+        },
+        "summary": "List Users",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/users/{user}/erase": {
       "post": {
-        "description": "Confirm an object just uploaded directly to B2 is valid and visible.",
-        "operationId": "verify_upload_route_upload_verify_post",
+        "description": "Dry run lists every version to delete; apply deletes them and writes an audit record.",
+        "operationId": "erase_user_users__user__erase_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user",
+            "required": true,
+            "schema": {
+              "title": "User",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/VerifyUploadRequest"
+                "$ref": "#/components/schemas/EraseRequest"
               }
             }
           },
@@ -1163,11 +2340,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/FileUploadResponse"
+                  "$ref": "#/components/schemas/EraseResult"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "description": "Value not allowed by the registry or key layout"
+          },
+          "404": {
+            "description": "User or image not found"
+          },
+          "409": {
+            "description": "A job targets the user, or the user is being erased"
           },
           "422": {
             "content": {
@@ -1178,11 +2364,217 @@
               }
             },
             "description": "Validation Error"
+          },
+          "500": {
+            "description": "Versions remained after the erase; the detail names the audit record"
+          },
+          "502": {
+            "description": "Storage request failed"
           }
         },
-        "summary": "Verify Upload Route",
+        "summary": "Erase User",
         "tags": [
-          "upload"
+          "erase"
+        ]
+      }
+    },
+    "/users/{user}/images/{image_id}": {
+      "delete": {
+        "description": "Remove the manifest line, then every version of the PNG and its sidecar.",
+        "operationId": "delete_image_users__user__images__image_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user",
+            "required": true,
+            "schema": {
+              "title": "User",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteImageResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Value not allowed by the registry or key layout"
+          },
+          "404": {
+            "description": "User or image not found"
+          },
+          "409": {
+            "description": "A job targets the user, or the user is being erased"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "description": "Storage request failed"
+          }
+        },
+        "summary": "Delete Image",
+        "tags": [
+          "images"
+        ]
+      },
+      "get": {
+        "description": "The manifest entry, resolved to the image's current key in either tier.",
+        "operationId": "get_image_users__user__images__image_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user",
+            "required": true,
+            "schema": {
+              "title": "User",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Value not allowed by the registry or key layout"
+          },
+          "404": {
+            "description": "User or image not found"
+          },
+          "409": {
+            "description": "A job targets the user, or the user is being erased"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "description": "Storage request failed"
+          }
+        },
+        "summary": "Get Image",
+        "tags": [
+          "images"
+        ]
+      }
+    },
+    "/users/{user}/images/{image_id}/link": {
+      "post": {
+        "description": "Short-lived presigned GET (inline image/png), TTL clamped to 60..3600 s.",
+        "operationId": "link_image_users__user__images__image_id__link_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user",
+            "required": true,
+            "schema": {
+              "title": "User",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresignedLink"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Value not allowed by the registry or key layout"
+          },
+          "404": {
+            "description": "User or image not found"
+          },
+          "409": {
+            "description": "A job targets the user, or the user is being erased"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "description": "Storage request failed"
+          }
+        },
+        "summary": "Link Image",
+        "tags": [
+          "images"
         ]
       }
     }

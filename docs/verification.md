@@ -130,7 +130,7 @@ a spec runs on any machine and in CI:
 | `safeShot` | A screenshot that never fails the run, with an optional `maxHeight` so a tall page does not produce a giant capture |
 | `affordances` | An app-agnostic scrape of what a screen offers (headings, in-app links, buttons, inputs, selects, file inputs), answering navigation questions from the DOM instead of from an image |
 | `assertMediaPaints` | Proof that an `<img>`/`<video>` actually paints, not merely that it is in the DOM |
-| `selectShadcnOption`, `uploadFile`, `waitForStage` | The shadcn/Radix interactions whose selectors are easy to get subtly wrong |
+| `selectShadcnOption`, `uploadFile` (file inputs), `waitForStage` | The shadcn/Radix interactions whose selectors are easy to get subtly wrong |
 | `noteVerify` | One JSONL line into the run's sidecar, fire-and-forget |
 
 Keep the app-specific half in the spec: the route list, this app's control names
@@ -278,6 +278,27 @@ so a populated developer `.env` cannot turn this gate into a live service test.
 To intentionally validate real connectivity with approved non-production
 credentials, run `RUN_LIVE_B2_TESTS=1 pnpm test:live:b2`. Without that explicit
 flag the live test skips, and it is never part of `pnpm verify` or CI.
+
+The model gates are opt-in too and need a GPU host with the model stack
+(`services/api/requirements-model.txt`), `HF_TOKEN` for an account that accepted
+the FLUX.1 [schnell] terms, and a test bucket:
+
+- `pnpm gpu:preflight` (`services/api/scripts/gpu_preflight.py`) loads the
+  resolved configuration, generates 2 images at 512x512 in 4 steps, writes nothing
+  to B2, and prints device, GPU, quantization, peak memory and images per minute.
+  It fails if generation fails or, on CUDA with bf16 and no offload, peak memory
+  exceeds 46 GiB.
+- `RUN_LIVE_GPU_TESTS=1 pnpm test:live:gpu`
+  (`services/api/live_tests/test_flux_lifecycle_e2e.py`, markers `live` and
+  `gpu`) runs the real model at 512 with users `selftest-<run id>-a` and `-b`:
+  generate and check every job link and SHA-256, age dry run then applied with a
+  future `as_of` (no version left at the recent keys, archive links work), a fresh
+  image stays recent, erase dry run then applied (zero versions and delete markers
+  remain, audit record with `remaining_versions: 0`, user B intact), and the B2
+  standards. Cleanup erases user B and deletes only this run's audit records.
+
+Unit tests never import torch: they inject a fake generator and an in-memory
+versioned S3 fake (`services/api/tests/fakes.py`).
 
 The commands are deliberately composable: use the smaller commands while
 iterating, `pnpm verify` as the usual PR gate, and `pnpm verify:full` only when

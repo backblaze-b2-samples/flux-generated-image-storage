@@ -1,47 +1,44 @@
-<!-- last_verified: 2026-07-30 -->
+<!-- last_verified: 2026-11-29 -->
 # Security
 
-Security principles and implementation for the vibe-coding-starter-kit.
+Security principles and implementation for flux-generated-image-storage.
 
 ## Trust Boundaries
-
 - **Frontend -> API**: CORS-restricted to configured origins, scoped to `GET/POST/DELETE/OPTIONS`. `allow_credentials` is `False` (no cookie/session auth today); enable it only alongside real auth and a tightened origin allowlist.
-- **API -> B2**: Authenticated via `B2_APPLICATION_KEY_ID` + `B2_APPLICATION_KEY`, signature v4
-- **Client -> B2**: Presigned URLs for download (10-min expiry, `Content-Disposition: attachment`) and for direct upload (short-lived PUT with the size and content-type signed in, so B2 rejects a mismatched body)
+- **API -> B2**: Authenticated via `B2_APPLICATION_KEY_ID` + `B2_APPLICATION_KEY`, signature v4, user agent `b2ai-flux-generation-output-lifecycle`
+- **API -> huggingface.co**: model weights only, at pinned 40-hex revisions, authenticated with `HF_TOKEN`. Any `HF_ENDPOINT` other than `https://huggingface.co` is refused before a download starts
+- **Client -> B2**: presigned GETs only. Delivery links are inline `image/png`, 60 s to 1 h (default `PRESIGN_TTL_SECONDS`, 900); explorer downloads force `Content-Disposition: attachment`. The bucket stays private and nothing is ever written from the browser
 
 ## Authentication & Multi-Tenancy
+- **No auth by design.** Every route (`/images`, `/users`, `/users/{user}/erase`, `/age`, `/audit/erase`, `/files`, `/files-by-key`) is unauthenticated and bucket-wide. A "user" is a plain identifier string matching `^[a-z0-9][a-z0-9_-]{0,62}$`, not an account: anyone who reaches the API can generate for, read, archive or **erase** any user. Acceptable for a single-tenant demo on a private network; never expose the API publicly (the GPU runbook reaches it through an SSH tunnel).
+- **Adding auth to a clone does not close this automatically.** You must both (1) require auth on every route and (2) bind the `user` path and body values to the authenticated principal, and scope the explorer to the caller's own prefixes. Skipping either lets one signed-in user read or erase another's images.
 
-- **No auth by design.** The file API (`/files`, `/files-by-key`, `/upload/presign`, `/upload/verify`) is unauthenticated and bucket-wide: any client can list, download, delete, and (via presign) upload objects. Acceptable for a single-tenant demo; the rate limiter guards the open endpoints.
-- **Adding auth to a clone does not close this automatically.** A login screen alone leaves an open, cross-user file API. You must both (1) require auth on every file route and (2) scope listings and reads to the caller's own prefixes: skipping either lets one signed-in user read and delete another's files. See the co-located notes in `runtime/files.py` and `service/files.py`.
 
-## Upload Validation
+## Generated Content, Links and Erase
 
-Uploads go directly from the browser to B2, so the API validates at two points:
-`/upload/presign` (before any bytes) and `/upload/verify` (after the PUT).
-
-- Filename sanitization: path traversal, null bytes, unsafe chars stripped; the API mints the object key (`uploads/{sanitised}`), so the client never chooses it
-- MIME/extension consistency check against the allowlist (at presign)
-- Size enforcement: the declared size is signed into the presigned PUT as `Content-Length`, so B2 rejects a body of any other size with `403`; the API refuses to presign a size above the 100MB default
-- Content-type allowlist (images, PDFs, text, archives, audio/video), also signed into the PUT. **SVG is excluded**: it can embed `<script>` that executes when served from a public bucket URL (stored XSS). Re-add only with server-side sanitization.
-- **Magic-byte signature check** (at verify): a `Range` GET fetches the leading bytes and confirms they match the declared type, so a script payload can't masquerade as `image/png`; a mismatch deletes the object. Text-like types (plain/CSV/JSON) have no signature and skip this check.
-- Empty file rejection (at presign)
-- The `/upload/presign` endpoint hands out short-lived, single-key, size- and type-bound B2 write URLs. Like the rest of the API it is unauthenticated, and it is guarded by the write rate limiter.
+- **No browser writes.** Images enter B2 only through the model (no upload route), so every object under `flux/outputs/` has a manifest line and known provenance.
+- **Prompts stay out of metadata.** S3 object metadata and PNG `tEXt` chunks carry `ai-generated`, model, revision, quantization, seed and image id, never the prompt. The prompt lives only in the user's manifest and the image's sidecar, both inside an erase scope.
+- **Short links.** Delivery links default to 15 minutes and are clamped to 60..3600 s, so a leaked URL expires quickly; a link is bound to one key, and moving or erasing the image ends it.
+- **Explorer guard.** The bucket explorer refuses (409) to delete under `flux/outputs/`, `flux/manifests/` and `flux/audit/`, so a stray click cannot orphan a manifest line or remove an erase record.
+- **Erase scope.** An erase deletes every version and delete marker under `flux/outputs/recent/<user>/`, `flux/outputs/archive/<user>/` (trailing slash, so `alice` never matches `alice2`) and the exact manifest key, then lists again and records `remaining_versions`. `flux/audit/` is never in scope.
+- **Audit contents.** An erase audit record holds the user id, erase id, timestamps, counts and the deleted keys with version ids; never prompts or image bytes. Audit records are append-only from the app.
+- **Superseded manifest versions are pruned** after each manifest write, so an image deleted from the manifest does not leave its prompt behind in an old version.
 
 ## Rate Limiting
 
-- Per-IP fixed-window limiter (`app/runtime/ratelimit.py`), configurable via `RATE_LIMIT_PER_MINUTE` (reads) and `RATE_LIMIT_WRITE_PER_MINUTE` (uploads/deletes/downloads). Guards against DoS and Backblaze transaction/egress cost amplification on the unauthenticated endpoints.
+- Per-IP fixed-window limiter (`app/runtime/ratelimit.py`), configurable via `RATE_LIMIT_PER_MINUTE` (reads) and `RATE_LIMIT_WRITE_PER_MINUTE` (every POST and DELETE: generation, links, age, erase, deletes; plus downloads, previews and detail recomputes). Guards against DoS and Backblaze transaction/egress cost amplification on the unauthenticated endpoints.
 - In-process, per replica. Horizontal scaling needs a shared store (e.g. Redis): see [RELIABILITY.md](RELIABILITY.md).
 
 ## File Key Validation
 
 - Empty keys rejected
 - Path traversal patterns rejected (`../`, `%2e%2e`, backslashes, null bytes)
-- Optional prefix confinement: set `ALLOWED_KEY_PREFIX` (e.g. `uploads/`) to restrict key-addressed reads/deletes when the bucket is shared with other workloads. Empty by default: the by-key routes otherwise accept arbitrary folder and reserved-word keys by design.
+- Optional prefix confinement: set `ALLOWED_KEY_PREFIX` (e.g. `flux/`) to restrict key-addressed reads/deletes when the bucket is shared with other workloads. Empty by default: the by-key routes otherwise accept arbitrary folder and reserved-word keys by design.
 
 ## Download Safety
 
-- Presigned URLs force `Content-Disposition: attachment`
-- Prevents inline rendering of user-uploaded content (XSS mitigation)
+- Explorer download URLs force `Content-Disposition: attachment`
+- Delivery links render inline, but only for PNGs the model produced, with `ResponseContentType: image/png` signed in
 
 ## Response Hardening
 
@@ -74,14 +71,11 @@ Uploads go directly from the browser to B2, so the API validates at two points:
   settings as enabled until an administrator confirms them.
 
 ## Deployment Configuration
-
-The [Railway](../infra/railway/README.md) and
-[Vercel](../infra/vercel/README.md) delivery contracts are the canonical
-locations for production variable classification and environment access rules.
-In particular, `B2_APPLICATION_KEY_ID` and `B2_APPLICATION_KEY` are secrets; the web
-service's `NEXT_PUBLIC_API_URL` is intentionally public build-time
-configuration and must never contain a credential. Keep production variables,
-logs, and metrics restricted to authorized operators.
+There are no Railway or Vercel targets. On a GPU host, follow
+[infra/gpu-vm/README.md](../infra/gpu-vm/README.md): `.env` stays on the host,
+`B2_APPLICATION_KEY_ID`, `B2_APPLICATION_KEY` and `HF_TOKEN` are secrets, and the
+API and web ports are reached through an SSH tunnel, never opened publicly. Use a
+dedicated bucket and an application key scoped to it.
 
 ## Agent Security Rules
 

@@ -1,53 +1,53 @@
-<!-- last_verified: 2026-08-06 -->
+<!-- last_verified: 2026-11-29 -->
 # App Workflows
 
 User journeys inside the application.
 
-## Upload Files
+## Generate Images
 
-- User navigates to `/upload`
-- Drops or selects files in the dropzone
-- Client validates file size (max 100MB) and type
-- Files upload **directly from the browser to B2** (a presigned PUT). A determinate progress bar tracks the bytes leaving the browser; once they are all sent the row switches to "Verifying upload..." with an *indeterminate* sweeping bar while the API HEADs and magic-byte-sniffs the stored object. That phase has no percentage to report, and a bar parked at a full 100% read as finished-but-stuck
-- On success: toast notification, green checkmark, and a "View in Files" link through to the browser
-- On failure: red status icon with error message
-- User can clear completed uploads
-- The queue lives in an app-wide provider: navigating to another page keeps the upload running, shows an "Uploading N files" indicator in the header, and keeps the duplicate-upload guard armed
-- Reloading or closing mid-upload asks for confirmation first; if the upload dies anyway, the next load says which file didn't finish
-- See: [File Upload](features/file-upload.md)
+- User opens `/generate`; the user field starts from the Settings default (`demo-user`), and "Use these settings" on an image pre-fills prompt, seed, steps and resolution from its manifest entry
+- Enters a prompt (placeholder: "A ceramic teapot on a wooden table in morning light, product photo"), picks resolution (768 locally, 1024 for the reference run), steps (1 to 4, default 4) and images (1 to 4, default 2); seed blank means random, still recorded
+- Submit queues one job (202); the Current job card shows queued, model load (the first run downloads the pinned weights from huggingface.co), each step, then saving to B2
+- On success the card shows the new images through short-lived links, each linking to its detail page; the job also appears in Recent jobs, and the card re-attaches to a running job after a reload
+- A failure (model stack missing, terms not accepted, out of memory) shows the error and leaves nothing in B2
+- See: [Image Generation](features/image-generation.md)
 
-## Browse and Manage Files
+## Find an Image
 
-- User navigates to `/files`
-- Page loads the 100 most recent objects from the API (sorted most recent first). While it loads, the page says so on screen and escalates the wording if the wait runs long: a full bucket listing measured 2.8s-21s cold
-- If that limit was hit, a notice states how many objects the bucket actually holds: the page never claims to show everything
-- Files displayed in tree view with folders and type-specific icons
-- Folders auto-expand on load until the *majority* of the listed files are reachable without clicking, so the page's own "click a file" instruction is always actionable. Stopping at the first visible file was not enough: one stray top-level object left the other 99 sealed in collapsed folders while the page claimed to show 100
-- Clicking a file row opens its preview; the per-row actions menu (preview / download / delete) is always visible, on every viewport
-- Arriving at `/files?preview=<key>` expands that file's folders and opens its preview directly. This is how the ⌘K palette and the dashboard's recent-uploads rows hand off a *specific* file; the param is consumed on arrival so it doesn't re-fire later
-- **Preview**: opens dialog with image/PDF preview + metadata panel, and the file's Download / Delete actions: the advertised "click a file" path offers everything the row menu does. The loading state holds until the media paints; a failure offers "Open in a new tab". The preview URL is signed with `Content-Disposition: inline` so PDFs render in place
-- **Download**: shows a pending state on the row plus a toast while the presigned URL is fetched, then starts the download via an anchor click (which, unlike a popup, still works if the click's user activation expired during a slow presign). Failures are reported; the click can never silently do nothing
-- **Delete**: the confirmation dialog stays open showing "Deleting..." until the request settles, then the row disappears with the toast (optimistic cache update) and the list reconciles with the server. The dialog is held deliberately: Radix closes on action click by default, which dismissed the only pending state and left the row looking untouched while the delete was still in flight
-- Empty bucket shows "No files found" with upload prompt
-- See: [File Browser](features/file-browser.md)
+- User opens `/` (Library): every image from the manifests, newest first, with tier, AI-generated badge, user, seed, size and a thumbnail loaded through a short-lived link
+- Filters by user and tier, or searches prompt and image id (debounced); the grid stays on screen while a new filter loads
+- Clicks an image to open `/image?user=&id=`: the image, its full manifest entry (current key in either tier, sidecar key, SHA-256, seed, model revision, quantization, device, versions) and actions
+- **Get link**: picks 5 min, 15 min or 1 h and creates a presigned link to copy
+- **Delete**: a confirm dialog, then the manifest line and every stored version of the PNG and sidecar are removed
+- See: [Image Library](features/image-library.md)
 
-## View Dashboard
+## Archive Older Outputs
 
-- User navigates to `/` (home)
-- Three parallel API calls load: stats, recent files, upload activity: all served from one shared bucket listing that the API warms at startup
-- While stats load, the page states it in words above the cards rather than showing silent skeletons
-- Stats cards show: total files, storage used, uploads today, total downloads
-- Upload chart shows last 7 days of upload activity as bar chart
-- Recent uploads table shows last 10 files with filename, size, type, date. Each filename links to that file's preview on `/files`: `/files` teaches "click a file to preview it", so the same gesture here has to answer rather than being inert text
-- Empty state: "No files uploaded yet" messages
-- See: [Dashboard](features/dashboard.md)
+- User opens `/archive` (or "Preview archiving" on a recent image, which pre-fills the user and its age in days)
+- Chooses all users or one, optionally sets Older than (empty means 30 days) and As of (empty means now; a future date previews aging); dry run is on by default
+- "Preview moves" lists each image that would move and its archive key; turning dry run off and running "Archive now" copies, verifies, rewrites the manifest and deletes the recent copies
+- The result card shows the cutoff, how many recent outputs stay and how many orphans were removed; the Library shows the moved images with tier `archive` and they still open and get links
+- See: [Archive Age Job](features/archive-age-job.md)
+
+## Erase a User
+
+- User opens `/users`: a table of users with image counts per tier, bytes stored and last generation time
+- In "Erase a user", chooses a user; with dry run on, "Plan erase" lists every stored version and delete marker that would be deleted, and nothing changes
+- Turns dry run off and clicks "Erase user"; a dialog asks to type the user id, then every version is deleted, the scope is listed again, and an audit record is written
+- The result shows `completed` with the audit key; the user disappears from the table and the Library, and the audit log below lists the erase (ids, counts, remaining versions, status, never prompts)
+- If a generation job for the user is queued or running, the erase is refused with a message to retry after it finishes
+- See: [User Erase](features/user-erase.md)
+
+## Browse the Bucket
+
+- User opens `/files` (Bucket Explorer): the 100 most recent objects in the whole bucket in a tree, with a visible, escalating loading message and a notice when the list is capped
+- Clicking a file opens its preview with metadata; "Detailed metadata" shows checksums, image dimensions and, for generated PNGs, the `ai_generated`, model, revision, quantization, seed and image id text chunks
+- Download works for every object; Delete works too, except under `flux/outputs/`, `flux/manifests/` and `flux/audit/`, where the API answers 409 and the message points to the Library (images), the Users page (erase) or says audit records are append-only
+- See: [Bucket Explorer](features/file-browser.md)
 
 ## Change Preferences
 
-- User navigates to `/settings`
-- A banner at the top states that the page is mostly a demonstration: only Theme is wired up for real, the rest showcases what a settings page can look like when you adapt the kit
-- **Theme** (real): editing it and saving applies it immediately and persists it (`next-themes`), and the header's theme toggle drives the same state
-- **Profile and preference fields** (demo): Display name, Bio, Default file view (Tree/List/Grid), Email me on every upload, Warn me when approaching quota + threshold. Each is labelled "Demo field", persists to `localStorage` only, and drives no behaviour: there is no account system, mailer, quota banner, activity log, or List/Grid view behind them yet
-- Saving reports honestly: a success toast that separates the real theme change from the locally-stored demo values, or a warning toast if the browser blocked storage (theme still changes). It never claims a save that did not happen: the original page toasted "Settings saved" for fields that changed nothing
-- Danger Zone actions are a demo: no real delete runs
+- User opens `/settings`; the form opens pre-filled with the current theme, default user and default link lifetime
+- Default user must match the API's user rule; the link lifetime is 5 min, 15 min or 1 h
+- Saving applies the theme immediately and stores the other two in this browser; Generate and the Get link dialog use them the next time they open. A blocked browser storage shows a warning instead of a false success
 - See: [Settings](features/settings.md)

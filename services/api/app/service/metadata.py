@@ -62,6 +62,9 @@ def _extract_image_metadata(file_data: bytes) -> dict:
                         value = str(value)
                 exif_data[str(tag)] = str(value)
             result["exif"] = exif_data if exif_data else None
+        text = getattr(img, "text", None)
+        if img.format == "PNG" and text:
+            result["png_text"] = {str(k): str(v) for k, v in text.items()}
         return result
     except Exception as exc:
         logger.warning("Image metadata extraction failed", exc_info=True)

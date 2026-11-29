@@ -22,10 +22,6 @@
     "get /health": { "route": "health", "query": { "name": "health", "segments": ["health"] } },
     "get /files": { "route": "files", "query": { "name": "files", "segments": ["files"] } },
     "get /files/stats": { "route": "fileStats", "query": { "name": "stats", "segments": ["stats"] } },
-    "get /files/stats/activity": {
-      "route": "uploadActivity",
-      "query": { "name": "uploadActivity", "segments": ["stats", "activity"] }
-    },
     "get /files-by-key/download": { "route": "fileByKeyDownload" },
     "get /files-by-key/preview": {
       "route": "fileByKeyPreview",
@@ -41,14 +37,30 @@
     "get /files/{key}/preview": { "route": "legacyFilePreview" },
     "get /files/{key}": { "route": "legacyFileMetadata" },
     "delete /files/{key}": { "route": "legacyFileDelete" },
-    "post /upload/presign": { "route": "uploadPresign" },
-    "post /upload/verify": { "route": "uploadVerify" }
+    "get /models": { "route": "models", "query": { "name": "models", "segments": ["models"] } },
+    "get /users": { "route": "users", "query": { "name": "users", "segments": ["users"] } },
+    "post /images": { "route": "generateImages" },
+    "get /images": { "route": "images", "query": { "name": "images", "segments": ["images"] } },
+    "get /users/{user}/images/{image_id}": {
+      "route": "image",
+      "query": { "name": "image", "segments": ["images", "detail"] }
+    },
+    "delete /users/{user}/images/{image_id}": { "route": "deleteImage" },
+    "post /users/{user}/images/{image_id}/link": { "route": "imageLink" },
+    "post /age": { "route": "ageJob" },
+    "post /users/{user}/erase": { "route": "eraseUser" },
+    "get /audit/erase": {
+      "route": "eraseAudit",
+      "query": { "name": "eraseAudit", "segments": ["audit", "erase"] }
+    },
+    "get /jobs": { "route": "jobs", "query": { "name": "jobs", "segments": ["jobs"] } },
+    "get /jobs/{job_id}": { "route": "job", "query": { "name": "job", "segments": ["jobs", "detail"] } }
   },
 
   "escapeHatch": {
     "$comment": "The generator owns the mechanical slice only. Everything named here is hand-written on purpose because it encodes per-app judgement the contract does not describe, and `pnpm gen:api` never writes to these paths. If you need behaviour the generator cannot express, it belongs in one of these files, not in a generated one.",
     "handWritten": {
-      "apps/web/src/lib/api-client.ts": "error policy, API base resolution, the legacy-route fallback, CORS diagnostics and the XHR upload transport",
+      "apps/web/src/lib/api-client.ts": "error policy, API base resolution, the legacy-route fallback, and CORS diagnostics",
       "apps/web/src/lib/queries.ts": "every caching, polling, invalidation and query-vs-mutation decision",
       "packages/shared/src/types.ts": "the public barrel: re-exports the generated types and adds frontend-only types the API knows nothing about"
     }

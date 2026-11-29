@@ -12,7 +12,7 @@ def _make_file(key: str, hours_ago: int) -> FileMetadata:
     return FileMetadata(
         key=key,
         filename=key.split("/")[-1],
-        folder="uploads/",
+        folder="flux/",
         size_bytes=100,
         size_human="100 B",
         content_type="text/plain",
@@ -25,9 +25,9 @@ def _make_file(key: str, hours_ago: int) -> FileMetadata:
 async def test_recent_uploads_sorted_newest_first(client, monkeypatch):
     """Files are returned newest-first, not alphabetically."""
     fake_files = [
-        _make_file("uploads/alpha.txt", hours_ago=24),  # oldest
-        _make_file("uploads/zebra.txt", hours_ago=0),  # newest
-        _make_file("uploads/middle.txt", hours_ago=12),
+        _make_file("flux/alpha.txt", hours_ago=24),  # oldest
+        _make_file("flux/zebra.txt", hours_ago=0),  # newest
+        _make_file("flux/middle.txt", hours_ago=12),
     ]
     # Simulate S3 returning in lexicographic order (alpha, middle, zebra)
     fake_files.sort(key=lambda f: f.key)
@@ -48,7 +48,7 @@ async def test_recent_uploads_sorted_newest_first(client, monkeypatch):
 async def test_limit_applied_after_sort(client, monkeypatch):
     """Limit slices after date sort, not before S3 fetch."""
     fake_files = [
-        _make_file(f"uploads/file{i:03d}.txt", hours_ago=100 - i)
+        _make_file(f"flux/file{i:03d}.txt", hours_ago=100 - i)
         for i in range(20)
     ]
     # S3 returns lexicographic order

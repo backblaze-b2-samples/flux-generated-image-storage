@@ -515,7 +515,13 @@ function main() {
   // that wrote as it went would leave the tree half-updated when a later file
   // failed its size guard, which is the kind of quiet mess this whole change
   // exists to remove.
-  const plan = MODULES.map((module) => {
+  // A runbook module carries the deployment target it documents; it is
+  // rendered only when sample.json declares that target, so an app with no
+  // deployment targets ships no infra/<target>/README.md.
+  const modules = MODULES.filter(
+    (module) => !module.target || context.deploys(module.target),
+  );
+  const plan = modules.map((module) => {
     const { text, changed } = applyRegions(module.file, module.regions, context);
     guardSize(module.file, text);
     return { file: module.file, text, changed };
@@ -547,7 +553,7 @@ function main() {
     }
 
     process.stdout.write(
-      `gen:docs check passed (${MODULES.length + 1} files current against ${DEFAULT_MANIFEST})\n`,
+      `gen:docs check passed (${modules.length + 1} files current against ${DEFAULT_MANIFEST})\n`,
     );
     return;
   }

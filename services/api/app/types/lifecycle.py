@@ -1,0 +1,79 @@
+"""Request and response models for the archive age job and per-user erase."""
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from app.types.base import ResponseModel
+from app.types.images import USER_PATTERN
+
+EraseStatus = Literal["planned", "completed", "incomplete"]
+
+
+class AgeJobRequest(BaseModel):
+    user: str | None = Field(default=None, pattern=USER_PATTERN, description="Omit for all users.")
+    older_than_days: int | None = Field(
+        default=None, ge=0, le=3650, description="Defaults to ARCHIVE_AFTER_DAYS."
+    )
+    as_of: datetime | None = Field(
+        default=None, description="Clock override; a future date previews aging."
+    )
+    dry_run: bool = True
+
+
+class ArchiveMove(ResponseModel):
+    user: str
+    image_id: str
+    from_key: str
+    to_key: str
+    created_at: datetime
+
+
+class AgeJobResult(ResponseModel):
+    as_of: datetime
+    cutoff: datetime
+    older_than_days: int
+    dry_run: bool
+    moves: list[ArchiveMove]
+    kept_count: int = Field(description="Recent outputs younger than the cutoff.")
+    orphans_removed: int = Field(
+        description="Recent objects no manifest line references, removed (0 on a dry run)."
+    )
+
+
+class EraseRequest(BaseModel):
+    dry_run: bool = True
+
+
+class ObjectVersionRef(ResponseModel):
+    key: str
+    version_id: str
+    is_delete_marker: bool
+
+
+class EraseResult(ResponseModel):
+    erase_id: str
+    user: str
+    dry_run: bool
+    versions: list[ObjectVersionRef]
+    version_count: int
+    manifest_key: str
+    audit_key: str | None = None
+    remaining_versions: int | None = None
+    status: EraseStatus
+
+
+class EraseAuditRecord(ResponseModel):
+    """What an applied erase removed. Never holds prompts or image bytes."""
+
+    erase_id: str
+    user: str
+    requested_at: datetime
+    completed_at: datetime
+    version_count: int
+    object_count: int = Field(description="Distinct keys removed.")
+    remaining_versions: int
+    status: EraseStatus
+    audit_key: str
+    deleted: list[ObjectVersionRef] = Field(default_factory=list)

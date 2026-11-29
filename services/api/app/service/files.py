@@ -1,9 +1,8 @@
 import logging
 import re
-from collections import defaultdict
-from datetime import UTC, datetime, timedelta
 
 from app.config import settings
+from app.config.layout import guard_reason
 from app.repo import (
     delete_file,
     get_download_count,
@@ -18,7 +17,6 @@ from app.repo import (
 from app.service.metadata import extract_metadata
 from app.types import FileMetadata, FileMetadataDetail, UploadStats
 from app.types.formatting import humanize_bytes
-from app.types.stats import DailyUploadCount
 
 logger = logging.getLogger(__name__)
 
@@ -46,11 +44,24 @@ class FileNotFoundServiceError(Exception):
         super().__init__(detail)
 
 
+class FileProtectedError(Exception):
+    """Raised when the explorer tries to delete a key under a protected `flux/` prefix.
+
+    Outputs, manifests and erase audit records are only removed through their
+    own flows (image delete, user erase) so no manifest line is orphaned and no
+    audit record silently disappears. Browse, preview and download still work.
+    """
+
+    def __init__(self, detail: str):
+        self.detail = detail
+        super().__init__(detail)
+
+
 class FileTooLargeServiceError(Exception):
     """Raised when an object is too large to recompute detailed metadata for.
 
     Detailed extraction downloads and buffers the whole object in memory, so
-    objects above the upload size ceiling are refused rather than risking the
+    objects above the `max_file_size` ceiling are refused rather than risking the
     API process's memory.
     """
 
@@ -66,7 +77,7 @@ def validate_key(key: str) -> None:
     `settings.allowed_key_prefix` is empty by default, so any key shape is
     accepted (the by-key routes deliberately support arbitrary folders and
     reserved-word segments). Set it to confine key ops to a prefix like
-    "uploads/" when the bucket also holds non-app data.
+    "flux/" when the bucket also holds non-app data.
     """
     if not key:
         raise FileKeyError()
@@ -96,7 +107,7 @@ def get_files(prefix: str = "", limit: int = 100) -> list[FileMetadata]:
     if limit < 1 or limit > 1000:
         raise ValueError("Limit must be between 1 and 1000")
     # list_files paginates the whole prefix (not just the first 1000 keys).
-    # Sort newest-first here so the endpoint's "recent uploads" contract holds
+    # Sort newest-first here so the endpoint's "newest first" contract holds
     # regardless of repo ordering, then slice to the requested limit.
     files = list_files(prefix=prefix)
     files.sort(key=lambda f: f.uploaded_at, reverse=True)
@@ -120,9 +131,8 @@ def get_file(key: str) -> FileMetadata:
 def get_file_detail(key: str) -> FileMetadataDetail:
     """Recompute rich metadata (checksums, image/PDF fields) for a stored object.
 
-    Extraction is not persisted and (since uploads go directly to B2) no longer
-    runs at upload, so the Files browser would otherwise only ever see the core
-    object fields. This downloads the object on demand and runs
+    Extraction is not persisted, so the bucket explorer would otherwise only ever
+    see the core object fields. This downloads the object on demand and runs
     `extract_metadata()`.
 
     It buffers the whole object in memory, so we `head` first to reject objects
@@ -176,28 +186,13 @@ def get_download_url(key: str) -> str:
 
 
 def remove_file(key: str) -> None:
-    """Validate key and delete the file. Raises RuntimeError on B2 failure."""
+    """Validate key and delete the file. Raises RuntimeError on B2 failure.
+
+    Raises FileProtectedError for keys under the protected `flux/` prefixes.
+    """
     validate_key(key)
+    reason = guard_reason(key)
+    if reason:
+        raise FileProtectedError(reason)
     delete_file(key)
 
-
-def get_upload_activity(days: int = 7) -> list[DailyUploadCount]:
-    """Return daily upload counts for the last N days."""
-    files = list_files(prefix="")
-    today = datetime.now(UTC).date()
-    cutoff = today - timedelta(days=days - 1)
-
-    counts: dict[str, int] = defaultdict(int)
-    for f in files:
-        d = f.uploaded_at.date()
-        if d >= cutoff:
-            counts[d.isoformat()] += 1
-
-    # Fill in missing days with zero
-    return [
-        DailyUploadCount(
-            date=(cutoff + timedelta(days=i)).isoformat(),
-            uploads=counts.get((cutoff + timedelta(days=i)).isoformat(), 0),
-        )
-        for i in range(days)
-    ]

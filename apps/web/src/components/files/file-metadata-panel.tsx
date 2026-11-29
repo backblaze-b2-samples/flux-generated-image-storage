@@ -2,7 +2,7 @@
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
-import type { FileMetadataDetail } from "@vibe-coding-starter-kit/shared";
+import type { FileMetadataDetail } from "@flux-generated-image-storage/shared";
 
 interface FileMetadataPanelProps {
   metadata: FileMetadataDetail;
@@ -86,6 +86,14 @@ export function FileMetadataPanel({ metadata }: FileMetadataPanelProps) {
                   .map(([key, val]) => (
                     <MetaRow key={key} label={key} value={val} />
                   ))}
+              </div>
+            )}
+            {metadata.png_text && (
+              <div className="space-y-1">
+                <p className="text-xs text-muted-foreground">PNG text</p>
+                {Object.entries(metadata.png_text).map(([key, val]) => (
+                  <MetaRow key={key} label={key} value={val} />
+                ))}
               </div>
             )}
           </>

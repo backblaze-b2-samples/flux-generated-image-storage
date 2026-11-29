@@ -100,3 +100,38 @@ def test_all_layers_exist():
         assert layer_dir.exists(), f"Missing layer directory: app/{layer}/"
         init_file = layer_dir / "__init__.py"
         assert init_file.exists(), f"Missing __init__.py in app/{layer}/"
+
+
+ML_MODULES = ("torch", "diffusers", "transformers", "accelerate", "gguf", "huggingface_hub")
+
+
+def test_ml_stack_only_in_repo():
+    """torch, diffusers and friends are third-party clients: contained in app/repo/."""
+    violations = []
+    for layer in LAYER_ORDER:
+        if layer == "repo":
+            continue
+        layer_dir = APP_ROOT / layer
+        for pyfile in _get_python_files(layer_dir):
+            for imp in _get_imports(pyfile):
+                if imp.split(".")[0] in ML_MODULES:
+                    rel = pyfile.relative_to(APP_ROOT.parent)
+                    violations.append(f"{rel}: {imp} imported outside repo/")
+    assert violations == [], "ML stack boundary violations:\n" + "\n".join(violations)
+
+
+def test_ml_stack_is_imported_lazily():
+    """No module-level torch/diffusers import, so the API and CI run without them."""
+    violations = []
+    for pyfile in _get_python_files(APP_ROOT):
+        tree = ast.parse(pyfile.read_text())
+        for node in tree.body:
+            names = []
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                names = [node.module]
+            for name in names:
+                if name.split(".")[0] in ML_MODULES:
+                    violations.append(f"{pyfile.relative_to(APP_ROOT.parent)}: {name}")
+    assert violations == [], "Module-level ML imports:\n" + "\n".join(violations)

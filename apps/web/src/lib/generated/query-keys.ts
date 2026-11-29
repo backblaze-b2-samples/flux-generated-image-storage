@@ -22,10 +22,16 @@
  */
 export const qk = {
   all: ["b2"] as const,
+  eraseAudit: (user?: string) => [...qk.all, "audit", "erase", user] as const,
   files: (prefix?: string, limit?: number) => [...qk.all, "files", prefix ?? "", limit ?? 100] as const,
   detail: (key: string) => [...qk.all, "detail", key] as const,
   preview: (key: string) => [...qk.all, "preview", key] as const,
   stats: () => [...qk.all, "stats"] as const,
-  uploadActivity: (days?: number) => [...qk.all, "stats", "activity", days ?? 7] as const,
   health: () => [...qk.all, "health"] as const,
+  images: (user?: string, tier?: string, q?: string) => [...qk.all, "images", user, tier ?? "all", q] as const,
+  jobs: () => [...qk.all, "jobs"] as const,
+  job: () => [...qk.all, "jobs", "detail"] as const,
+  models: () => [...qk.all, "models"] as const,
+  users: () => [...qk.all, "users"] as const,
+  image: () => [...qk.all, "images", "detail"] as const,
 };

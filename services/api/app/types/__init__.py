@@ -7,26 +7,53 @@ from app.types.files import (
     FileUrlResponse,
 )
 from app.types.health import HealthStatus
-from app.types.stats import DailyUploadCount, UploadStats
-from app.types.upload import (
-    FileUploadResponse,
-    PresignUploadRequest,
-    PresignUploadResponse,
-    VerifyUploadRequest,
+from app.types.images import (
+    DeleteImageResponse,
+    GenerateImagesRequest,
+    GenerationJob,
+    ImageList,
+    ImageRecord,
+    LinkRequest,
+    ModelInfo,
+    PresignedLink,
+    ResolutionInfo,
+    UserSummary,
 )
+from app.types.lifecycle import (
+    AgeJobRequest,
+    AgeJobResult,
+    ArchiveMove,
+    EraseAuditRecord,
+    EraseRequest,
+    EraseResult,
+    ObjectVersionRef,
+)
+from app.types.stats import UploadStats
 
 __all__ = [
-    "DailyUploadCount",
+    "AgeJobRequest",
+    "AgeJobResult",
+    "ArchiveMove",
     "DeleteFileResponse",
+    "DeleteImageResponse",
+    "EraseAuditRecord",
+    "EraseRequest",
+    "EraseResult",
     "ErrorResponse",
     "FileMetadata",
     "FileMetadataDetail",
-    "FileUploadResponse",
     "FileUrlResponse",
+    "GenerateImagesRequest",
+    "GenerationJob",
     "HealthStatus",
-    "PresignUploadRequest",
-    "PresignUploadResponse",
+    "ImageList",
+    "ImageRecord",
+    "LinkRequest",
+    "ModelInfo",
+    "ObjectVersionRef",
+    "PresignedLink",
+    "ResolutionInfo",
     "ResponseModel",
     "UploadStats",
-    "VerifyUploadRequest",
+    "UserSummary",
 ]

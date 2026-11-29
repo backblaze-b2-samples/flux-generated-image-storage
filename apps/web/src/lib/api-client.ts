@@ -1,14 +1,23 @@
 import type {
-  DailyUploadCount,
+  AgeJobRequest,
+  AgeJobResult,
   DeleteFileResponse,
+  DeleteImageResponse,
+  EraseAuditRecord,
+  EraseResult,
   FileMetadata,
   FileMetadataDetail,
-  FileUploadResponse,
   FileUrlResponse,
+  GenerateImagesRequest,
+  GenerationJob,
   HealthStatus,
-  PresignUploadResponse,
+  ImageList,
+  ImageRecord,
+  ModelInfo,
+  PresignedLink,
   UploadStats,
-} from "@vibe-coding-starter-kit/shared";
+  UserSummary,
+} from "@flux-generated-image-storage/shared";
 
 import { API_CLIENT_ROUTES } from "./generated/api-routes";
 
@@ -19,8 +28,8 @@ import { API_CLIENT_ROUTES } from "./generated/api-routes";
 // registry moved behind a generator.
 //
 // Everything else in this file is hand-written on purpose: error policy, base
-// URL resolution, the legacy-route fallback, the CORS diagnostics and the XHR
-// upload transport are per-app judgement the contract does not describe. See
+// URL resolution, the legacy-route fallback and the CORS diagnostics are
+// per-app judgement the contract does not describe. See
 // `scripts/gen/api-gen.config.json` (`escapeHatch`).
 export { API_CLIENT_ROUTES };
 
@@ -74,32 +83,6 @@ function networkError(): ApiError {
   }
   return new ApiError(
     "Couldn't reach the API, or the server returned an error the browser blocked (CORS). Check the API logs.",
-    0,
-  );
-}
-
-/**
- * Build the status-0 ApiError for a failed browser→B2 PUT.
- *
- * Deliberately not `networkError()`: these bytes never touch the API, so
- * "check the API logs" sends the developer to the one place that looks fine:
- * the presign that produced this URL succeeded and logged a clean 200.
- *
- * On a deployed origin the overwhelmingly likely cause is that the *bucket's*
- * CORS does not allow that origin, so the browser blocks the PUT before it
- * leaves and XHR reports only a contentless `error` event. Local dev rarely
- * trips it because localhost origins are usually already allowed, which is
- * exactly why it first appears immediately after a deploy. Name the cause and
- * the remedy instead of leaving a mystery.
- */
-function storageNetworkError(): ApiError {
-  if (typeof navigator !== "undefined" && navigator.onLine === false) {
-    return new ApiError("You appear to be offline: check your connection", 0);
-  }
-  return new ApiError(
-    "Couldn't upload to B2 storage. If this app is deployed, the bucket's CORS " +
-      "must allow this origin: run services/api/scripts/setup_b2_cors.py " +
-      "--origin <your origin>.",
     0,
   );
 }
@@ -202,12 +185,6 @@ export async function getFileStats() {
   return apiFetch<UploadStats>(API_CLIENT_ROUTES.fileStats.path);
 }
 
-export async function getUploadActivity(days = 7) {
-  return apiFetch<DailyUploadCount[]>(
-    `${API_CLIENT_ROUTES.uploadActivity.path}?days=${days}`
-  );
-}
-
 export async function getFile(key: string) {
   return apiFetchWithLegacyFallback<FileMetadata>(
     `${API_CLIENT_ROUTES.fileByKeyMetadata.path}?${fileKeyQuery(key)}`,
@@ -258,84 +235,105 @@ export async function deleteFile(key: string) {
   );
 }
 
-/**
- * Upload a file directly to B2 in three steps: presign (the API validates the
- * declared file and signs a short-lived PUT), a direct browser→B2 PUT, then
- * verify (the API inspects the stored object). The bytes never pass through the
- * API, which is what removes Vercel's ~4.5 MB Function payload ceiling.
- *
- * The `(file, onProgress) => FileUploadResponse` signature is unchanged, so the
- * upload queue and progress UI don't care that the transport changed. Progress
- * tracks the browser→B2 leg; when it reaches 100% the queue enters its
- * server-side phase (see `upload-status`) while `verify` runs.
- */
-export async function uploadFile(
-  file: File,
-  onProgress?: (percent: number) => void
-): Promise<FileUploadResponse> {
-  const presign = await apiFetch<PresignUploadResponse>(
-    API_CLIENT_ROUTES.uploadPresign.path,
-    {
-      method: API_CLIENT_ROUTES.uploadPresign.method.toUpperCase(),
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        filename: file.name,
-        content_type: file.type,
-        size_bytes: file.size,
-      }),
+// --- Images, users, archive, erase, jobs ------------------------------------
+
+/** Substitute `{name}` placeholders in a registry path with encoded values. */
+export function fillPath(path: string, params: Record<string, string>): string {
+  return path.replace(/\{(\w+)\}/g, (_m, name: string) => {
+    const value = params[name];
+    if (value === undefined || value === "") {
+      throw new ApiError(`Missing path parameter: ${name}`, 400);
     }
-  );
-
-  await putFileToStorage(presign, file, onProgress);
-
-  return apiFetch<FileUploadResponse>(API_CLIENT_ROUTES.uploadVerify.path, {
-    method: API_CLIENT_ROUTES.uploadVerify.method.toUpperCase(),
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ key: presign.key }),
+    return encodeURIComponent(value);
   });
 }
 
-/**
- * PUT the raw file bytes to the presigned B2 URL. XHR (not fetch) because only
- * XHR exposes upload progress. The signed URL binds the exact size and
- * content-type, so `presign.headers` must be sent verbatim: B2 answers a
- * mismatch with 403.
- */
-function putFileToStorage(
-  presign: PresignUploadResponse,
-  file: File,
-  onProgress?: (percent: number) => void
-): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
+function jsonInit(method: string, body?: unknown): RequestInit {
+  return {
+    method: method.toUpperCase(),
+    headers: { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  };
+}
 
-    xhr.upload.addEventListener("progress", (e) => {
-      if (e.lengthComputable && onProgress) {
-        onProgress(Math.round((e.loaded / e.total) * 100));
-      }
-    });
+function query(params: Record<string, string | undefined>): string {
+  const entries = Object.entries(params).filter(
+    (entry): entry is [string, string] => entry[1] !== undefined && entry[1] !== "",
+  );
+  return entries.length ? `?${new URLSearchParams(entries).toString()}` : "";
+}
 
-    xhr.addEventListener("load", () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        resolve();
-      } else {
-        // B2 errors are XML, not JSON: surface a stable message rather than
-        // the raw body (a 403 here means the signed size/type was violated).
-        reject(
-          new ApiError(`Upload to storage failed (${xhr.status})`, xhr.status)
-        );
-      }
-    });
+export async function getModels() {
+  return apiFetch<ModelInfo[]>(API_CLIENT_ROUTES.models.path);
+}
 
-    xhr.addEventListener("error", () => reject(storageNetworkError()));
-    xhr.addEventListener("abort", () =>
-      reject(new ApiError("Upload aborted", 0)),
-    );
+export async function getUsers() {
+  return apiFetch<UserSummary[]>(API_CLIENT_ROUTES.users.path);
+}
 
-    xhr.open(presign.method.toUpperCase(), presign.url);
-    for (const [name, value] of Object.entries(presign.headers)) {
-      xhr.setRequestHeader(name, value);
-    }
-    xhr.send(file);
-  });
+export async function getImages(user?: string, tier = "all", q?: string) {
+  return apiFetch<ImageList>(
+    `${API_CLIENT_ROUTES.images.path}${query({ user, tier, q })}`,
+  );
+}
+
+export async function getImage(user: string, imageId: string) {
+  return apiFetch<ImageRecord>(
+    fillPath(API_CLIENT_ROUTES.image.path, { user, image_id: imageId }),
+  );
+}
+
+export async function generateImages(body: GenerateImagesRequest) {
+  return apiFetch<GenerationJob>(
+    API_CLIENT_ROUTES.generateImages.path,
+    jsonInit(API_CLIENT_ROUTES.generateImages.method, body),
+  );
+}
+
+export async function deleteImage(user: string, imageId: string) {
+  return apiFetch<DeleteImageResponse>(
+    fillPath(API_CLIENT_ROUTES.deleteImage.path, { user, image_id: imageId }),
+    jsonInit(API_CLIENT_ROUTES.deleteImage.method),
+  );
+}
+
+export async function createImageLink(
+  user: string,
+  imageId: string,
+  expiresInSeconds?: number,
+) {
+  return apiFetch<PresignedLink>(
+    fillPath(API_CLIENT_ROUTES.imageLink.path, { user, image_id: imageId }),
+    jsonInit(API_CLIENT_ROUTES.imageLink.method, {
+      expires_in_seconds: expiresInSeconds ?? null,
+    }),
+  );
+}
+
+export async function runAgeJob(body: AgeJobRequest) {
+  return apiFetch<AgeJobResult>(
+    API_CLIENT_ROUTES.ageJob.path,
+    jsonInit(API_CLIENT_ROUTES.ageJob.method, body),
+  );
+}
+
+export async function eraseUser(user: string, dryRun: boolean) {
+  return apiFetch<EraseResult>(
+    fillPath(API_CLIENT_ROUTES.eraseUser.path, { user }),
+    jsonInit(API_CLIENT_ROUTES.eraseUser.method, { dry_run: dryRun }),
+  );
+}
+
+export async function getEraseAudit(user?: string) {
+  return apiFetch<EraseAuditRecord[]>(
+    `${API_CLIENT_ROUTES.eraseAudit.path}${query({ user })}`,
+  );
+}
+
+export async function getJobs() {
+  return apiFetch<GenerationJob[]>(API_CLIENT_ROUTES.jobs.path);
+}
+
+export async function getJob(jobId: string) {
+  return apiFetch<GenerationJob>(fillPath(API_CLIENT_ROUTES.job.path, { job_id: jobId }));
 }

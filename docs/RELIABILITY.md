@@ -1,4 +1,4 @@
-<!-- last_verified: 2026-08-06 -->
+<!-- last_verified: 2026-11-29 -->
 # Reliability
 
 Reliability expectations and practices for this project.
@@ -30,41 +30,44 @@ Reliability expectations and practices for this project.
 
 - Request timing middleware logs duration for every request
 - `/metrics` endpoint exposes basic Prometheus-format counters
-- Upload success/failure counts tracked
+- Generation counters: `images_generated_total`, `generation_jobs_succeeded_total`, `generation_jobs_failed_total`
 
 ## Stateful Counters: durability caveats
 
 The download counter and the `/metrics` counters are **in-process, per replica**. Consequences to plan for before scaling:
 
-- **Download counter** (`app/repo/counter.py`) persists to a JSON file at `DOWNLOAD_COUNT_FILE` (default `.data/download_count.json`, resolved from the repo root: deliberately outside `services/api/`, which `uvicorn --reload` watches, so a download never writes into the dev reloader's watch tree). On an ephemeral filesystem (Railway without a mounted volume or Vercel Functions) it **resets to 0 on every redeploy**. With multiple replicas or Function instances each keeps its own file/count. For durable, shared counts: mount a persistent volume or swap the adapter for Redis/DB.
+- **Download counter** (`app/repo/counter.py`) persists to a JSON file at `DOWNLOAD_COUNT_FILE` (default `.data/download_count.json`, resolved from the repo root: deliberately outside `services/api/`, which `uvicorn --reload` watches, so a download never writes into the dev reloader's watch tree). On an ephemeral filesystem (a container without a mounted volume) it **resets to 0 on every redeploy**. With multiple replicas each keeps its own file/count. For durable, shared counts: mount a persistent volume or swap the adapter for Redis/DB.
 - **`/metrics` counters** live in process memory and reset on restart. Behind a load balancer, each replica reports only its own slice: scrape with an instance label and aggregate, or push to a shared collector.
+
+## Single Writer and Ordering
+
+- **Single manifest writer.** B2 has no append, so each manifest change rewrites `flux/manifests/<user>.jsonl` under a per-user `threading.Lock` in the API process. Run one API process per bucket; do not run the CLI (`flux_store.py`) against users a live API is writing, or one rewrite can lose another's line.
+- **One GPU job at a time.** `service/jobs.py` is an in-process FIFO with one worker thread. Jobs live in memory and are lost on restart; images already written are not.
+- **Generation order.** The whole batch is generated first; then per image the PNG and its sidecar, then all manifest lines in one rewrite. A failure at any step deletes every version already written, so a failed job leaves no object and no manifest line.
+- **Age move order.** Copy PNG and sidecar -> head-verify size and `sha256` -> rewrite the manifest keys -> delete every version of the recent keys. A crash after the rewrite leaves at most a recent copy no manifest line references; the next applied run removes such orphans (older than 10 minutes, skipped for users with an active job). Re-running is idempotent. Age comes from the manifest's `created_at`, never `LastModified` (a copy resets it).
+- **Erase order.** 409 while a queued or running job targets the user (and new jobs for a user being erased get 409) -> take the user lock -> list every version and delete marker -> dry run returns the list; apply batch-deletes by `VersionId` (1000 per request) -> list again -> write the audit record with `remaining_versions`. Anything left marks the erase `incomplete` and the API answers 500 naming the audit key, so a partial erase is never reported as done.
+- **Delivery links and moves.** A link minted before a move stops working once the recent copy is deleted; mint a new one (it signs the archive key). Links are short for this reason.
 
 ## Rate Limiting
 
 - Per-IP fixed-window limiter (`app/runtime/ratelimit.py`); `RATE_LIMIT_PER_MINUTE` / `RATE_LIMIT_WRITE_PER_MINUTE` are the budgets. Rejected requests get `429` with a `Retry-After` header.
 - Counters are in-process per replica; horizontal scaling needs a shared store (e.g. Redis) for a global limit.
+- Library thumbnails each mint a delivery link (a POST, write tier), so the grid renders 24 images at a time and grows with "Show more".
 
 ## Graceful Degradation
 
 - File listing returns empty list (not error) when B2 has no objects
-- Metadata extraction failures don't block upload (return partial metadata)
+- Metadata extraction failures return partial metadata with a warning instead of failing
 - Frontend shows skeleton states while loading, error states on failure, and, for the bucket-listing waits that can run for seconds, on-screen copy that escalates instead of silent skeletons (`lib/loading-progress.ts`)
-- A full bucket listing (needed by both `/files` and `/files/stats`) is cached, warmed at startup, and served **stale-while-revalidate**: after the first scan, an expired entry is returned immediately while a background thread refreshes it, so a slow or failing B2 list never turns into a user-visible 8-20s wait. `LIST_CACHE_TTL_SECONDS` (default 300) bounds staleness for changes made outside this app; the app's own uploads and deletes invalidate the cache outright. A failed background refresh keeps serving the previous snapshot and is logged
+- A full bucket listing (needed by both `/files` and `/files/stats`) is cached, warmed at startup, and served **stale-while-revalidate**: after the first scan, an expired entry is returned immediately while a background thread refreshes it, so a slow or failing B2 list never turns into a user-visible 8-20s wait. `LIST_CACHE_TTL_SECONDS` (default 300) bounds staleness for changes made outside this app; the app's own writes and deletes invalidate the cache outright. A failed background refresh keeps serving the previous snapshot and is logged
 - `WARM_LIST_CACHE_ON_STARTUP=false` skips the startup scan (offline dev, or when startup must not touch B2)
 
 ## Deployment
-
-- The API contracts check `/health`; it confirms process readiness, but the
-  response is still HTTP 200 when B2 is degraded. Promotion therefore also
-  requires `b2_connected: true` and an affected-flow smoke test.
-- Railway uses a persistent service model; Vercel runs the API as a Function.
-  On Vercel, set `WARM_LIST_CACHE_ON_STARTUP=false` to avoid a cold-start bucket
-  scan. Uploads go directly from the browser to B2 (presigned PUT), so they no
-  longer pass through the Function and Vercel's 4.5 MB payload ceiling does not
-  apply: `MAX_FILE_SIZE` can stay at the 100 MB default. The bucket must allow
-  the deploy origin in its CORS (see infra/vercel/README.md).
-- See [infra/railway/README.md](../infra/railway/README.md) or
-  [infra/vercel/README.md](../infra/vercel/README.md) for the selected
-  platform's versioned configuration, approval, rollback, and cleanup procedure.
-- Environment-specific configuration uses platform variables; no environment
+- `/health` confirms process readiness; the response is still HTTP 200 when B2 is
+  degraded, so a run also requires `b2_connected: true`.
+- The API needs a GPU host: [infra/gpu-vm/README.md](../infra/gpu-vm/README.md)
+  covers the driver check, `HF_HOME` on local disk (the weights are tens of GB),
+  `pnpm gpu:preflight` (fails on CUDA bf16 without offload above 46 GiB peak), the
+  validation run and teardown.
+- Environment-specific configuration lives in the host's `.env`; no environment
   values are committed to the repository.

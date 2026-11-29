@@ -8,16 +8,77 @@
 // contract. To change what is here, change the FastAPI route or Pydantic
 // model and re-run `pnpm contract:export && pnpm gen:api`.
 
-/** One day's upload count, for the dashboard activity chart. */
-export interface DailyUploadCount {
-  date: string;
-  uploads: number;
+export interface AgeJobRequest {
+  /** Clock override; a future date previews aging. */
+  as_of?: string | null;
+  dry_run?: boolean;
+  /** Defaults to ARCHIVE_AFTER_DAYS. */
+  older_than_days?: number | null;
+  /** Omit for all users. */
+  user?: string | null;
+}
+
+export interface AgeJobResult {
+  as_of: string;
+  cutoff: string;
+  dry_run: boolean;
+  /** Recent outputs younger than the cutoff. */
+  kept_count: number;
+  moves: ArchiveMove[];
+  older_than_days: number;
+  /** Recent objects no manifest line references, removed (0 on a dry run). */
+  orphans_removed: number;
+}
+
+export interface ArchiveMove {
+  created_at: string;
+  from_key: string;
+  image_id: string;
+  to_key: string;
+  user: string;
 }
 
 /** Acknowledgement that one object was removed from the bucket. */
 export interface DeleteFileResponse {
   deleted: boolean;
   key: string;
+}
+
+export interface DeleteImageResponse {
+  deleted_keys: string[];
+  deleted_versions: number;
+  image_id: string;
+}
+
+/** What an applied erase removed. Never holds prompts or image bytes. */
+export interface EraseAuditRecord {
+  audit_key: string;
+  completed_at: string;
+  deleted: ObjectVersionRef[];
+  erase_id: string;
+  /** Distinct keys removed. */
+  object_count: number;
+  remaining_versions: number;
+  requested_at: string;
+  status: string;
+  user: string;
+  version_count: number;
+}
+
+export interface EraseRequest {
+  dry_run?: boolean;
+}
+
+export interface EraseResult {
+  audit_key: string | null;
+  dry_run: boolean;
+  erase_id: string;
+  manifest_key: string;
+  remaining_versions: number | null;
+  status: string;
+  user: string;
+  version_count: number;
+  versions: ObjectVersionRef[];
 }
 
 /** One stored object as the file list and the by-key metadata route see it. */
@@ -71,24 +132,16 @@ export interface FileMetadataDetail {
   pdf_pages: number | null;
   /** PDF-specific: title. */
   pdf_title: string | null;
+  /**
+   * PNG-specific: tEXt/iTXt chunks (generated images carry ai_generated,
+   * model, model_revision, quantization, seed and image_id). Null
+   * otherwise.
+   */
+  png_text: Record<string, string> | null;
   sha256: string;
   size_bytes: number;
   size_human: string;
   uploaded_at: string;
-}
-
-/** The stored object as `POST /upload/verify` reports it back. */
-export interface FileUploadResponse {
-  content_type: string;
-  filename: string;
-  key: string;
-  /** Rich metadata, when extraction succeeded for this type. */
-  metadata: FileMetadataDetail | null;
-  size_bytes: number;
-  size_human: string;
-  uploaded_at: string;
-  /** Public object URL when the bucket is public, else null. */
-  url: string | null;
 }
 
 /** A short-lived presigned GET for downloading or previewing one object. */
@@ -98,6 +151,39 @@ export interface FileUrlResponse {
    * preview URLs are signed inline so a PDF renders in place.
    */
   url: string;
+}
+
+/**
+ * Text-to-image request. Omitting `seed` picks a random one that is still
+ * recorded.
+ */
+export interface GenerateImagesRequest {
+  num_images?: number;
+  num_inference_steps?: number;
+  prompt: string;
+  resolution?: string;
+  seed?: number | null;
+  user?: string;
+}
+
+export interface GenerationJob {
+  created_at: string;
+  error: string | null;
+  finished_at: string | null;
+  image_ids: string[];
+  job_id: string;
+  /** Short-lived links to the new images on success. */
+  links: PresignedLink[];
+  num_images: number;
+  prompt: string;
+  /** What a running job is doing now; null when not running. */
+  stage: string | null;
+  stage_detail: string | null;
+  started_at: string | null;
+  status: string;
+  step: number;
+  total_steps: number;
+  user: string;
 }
 
 export interface HTTPValidationError {
@@ -116,32 +202,94 @@ export interface HealthStatus {
   status: string;
 }
 
-/** What the browser declares before uploading directly to B2. */
-export interface PresignUploadRequest {
-  content_type: string;
-  filename: string;
-  size_bytes: number;
+export interface ImageList {
+  items: ImageRecord[];
 }
 
-/**
- * A short-lived presigned PUT the browser uploads to, plus the exact
- * headers it must send. `Content-Length` and `content-type` are signed
- * into the URL, so B2 rejects a body of any other size or type.
- */
-export interface PresignUploadResponse {
-  content_type: string;
-  expires_in: number;
-  /**
-   * Signed into the URL, so the browser must send them verbatim: B2
-   * answers a mismatch with 403.
-   */
-  headers: Record<string, string>;
+/** One manifest line: everything needed to find and explain one image. */
+export interface ImageRecord {
+  ai_generated: boolean;
+  archived_at: string | null;
+  batch_index: number;
+  created_at: string;
+  device: string | null;
+  diffusers_version: string | null;
+  generation_seconds: number;
+  guidance_scale: number;
+  height: number;
+  image_id: string;
+  /** Current key of the prompt-metadata sidecar JSON. */
+  metadata_key: string;
+  model: string;
+  model_license: string;
+  model_revision: string;
+  num_inference_steps: number;
+  /** Current key of the PNG, in whichever tier it sits. */
+  output_key: string;
+  prompt: string;
+  quantization: string;
+  schema_version: number;
+  seed: number;
+  sha256: string;
+  size_bytes: number;
+  tier: string;
+  torch_version: string | null;
+  user: string;
+  width: number;
+}
+
+export interface LinkRequest {
+  /** Clamped to 60..3600; defaults to PRESIGN_TTL_SECONDS. */
+  expires_in_seconds?: number | null;
+}
+
+/** One pinned weight set, and whether it is the one this API loads. */
+export interface ModelInfo {
+  /** FLUX_QUANT resolves to this entry on this device. */
+  active: boolean;
+  default_resolution: string;
+  /** Device generation runs on (cuda, mps or cpu); null when unknown. */
+  device: string | null;
+  /** Why the device could not be determined. */
+  device_error: string | null;
+  /** GGUF transformer file; null for bf16. */
+  gguf_file: string | null;
+  gguf_revision: string | null;
+  hf_repo: string;
+  id: string;
+  label: string;
+  license: string;
+  loaded: boolean;
+  max_batch: number;
+  quantization: string;
+  resolutions: ResolutionInfo[];
+  /** Exact 40-hex commit of the official repository. */
+  revision: string;
+  step_options: number[];
+}
+
+export interface ObjectVersionRef {
+  is_delete_marker: boolean;
   key: string;
-  method: string;
+  version_id: string;
+}
+
+export interface PresignedLink {
+  expires_at: string;
+  expires_in_seconds: number;
+  image_id: string;
+  key: string;
+  tier: string;
   url: string;
 }
 
-/** Aggregate bucket figures behind the dashboard stat cards. */
+export interface ResolutionInfo {
+  height: number;
+  name: string;
+  width: number;
+}
+
+/** Aggregate bucket figures (object count, bytes, objects written today). */
 export interface UploadStats {
   total_downloads: number;
   total_files: number;
@@ -150,15 +298,21 @@ export interface UploadStats {
   uploads_today: number;
 }
 
+export interface UserSummary {
+  archive_count: number;
+  /** Bytes of the user's PNGs, from the manifest. */
+  bytes_stored: number;
+  image_count: number;
+  last_generated_at: string | null;
+  manifest_key: string;
+  recent_count: number;
+  user: string;
+}
+
 export interface ValidationError {
   ctx?: Record<string, unknown>;
   input?: unknown;
   loc: (string | number)[];
   msg: string;
   type: string;
-}
-
-/** Sent after the direct PUT so the API can inspect the stored object. */
-export interface VerifyUploadRequest {
-  key: string;
 }

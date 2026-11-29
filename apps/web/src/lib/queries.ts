@@ -1,6 +1,8 @@
 "use client";
 
+import { useEffect } from "react";
 import {
+  keepPreviousData,
   useMutation,
   useQuery,
   useQueryClient,
@@ -8,20 +10,43 @@ import {
 } from "@tanstack/react-query";
 import {
   ApiError,
+  createImageLink,
   deleteFile,
+  deleteImage,
+  eraseUser,
+  generateImages,
   getDownloadUrl,
   getFileDetail,
   getFiles,
   getFileStats,
   getHealth,
+  getEraseAudit,
+  getImage,
+  getImages,
+  getJob,
+  getJobs,
+  getModels,
   getPreviewUrl,
-  getUploadActivity,
+  getUsers,
+  runAgeJob,
 } from "@/lib/api-client";
 import type {
+  AgeJobRequest,
+  AgeJobResult,
+  EraseAuditRecord,
+  EraseResult,
   FileMetadata,
   FileMetadataDetail,
   FileUrlResponse,
-} from "@vibe-coding-starter-kit/shared";
+  GenerateImagesRequest,
+  GenerationJob,
+  ImageList,
+  ImageRecord,
+  ModelInfo,
+  PresignedLink,
+  UserSummary,
+} from "@flux-generated-image-storage/shared";
+import { JOB_POLL_MS, isJobActive } from "@/lib/generation";
 import { qk } from "@/lib/generated/query-keys";
 
 // Query keys are GENERATED from the API contract (`pnpm gen:api`) and their
@@ -61,13 +86,6 @@ export function useFileStats({ enabled = true }: QueryGate = {}) {
     queryKey: qk.stats(),
     queryFn: getFileStats,
     enabled,
-  });
-}
-
-export function useUploadActivity(days = 7) {
-  return useQuery({
-    queryKey: qk.uploadActivity(days),
-    queryFn: () => getUploadActivity(days),
   });
 }
 
@@ -150,8 +168,8 @@ export function useDownloadUrl() {
   const qc = useQueryClient();
   return useMutation<FileUrlResponse, ApiError, FileMetadata>({
     mutationFn: (file) => getDownloadUrl(file.key),
-    // The server counted a download, so the dashboard's "Total Downloads" is
-    // now stale. Cheap: /files/stats reads a cached bucket listing.
+    // The server counted a download, so the cached bucket stats are now
+    // stale. Cheap: /files/stats reads a cached bucket listing.
     onSuccess: () => qc.invalidateQueries({ queryKey: qk.stats() }),
   });
 }
@@ -161,10 +179,156 @@ export function useDeleteFile() {
   return useMutation({
     mutationFn: (fileKey: string) => deleteFile(fileKey),
     onSuccess: (_data, fileKey) => {
-      // Remove the row immediately, then reconcile everything (lists, stats,
-      // activity) against the server in the background.
+      // Remove the row immediately, then reconcile everything (lists, stats)
+      // against the server in the background.
       dropDeletedFileFromCache(qc, fileKey);
       qc.invalidateQueries({ queryKey: qk.all });
+    },
+  });
+}
+
+// --- Models, users, images ---------------------------------------------------
+
+export function useModels() {
+  return useQuery<ModelInfo[], ApiError>({
+    queryKey: qk.models(),
+    queryFn: getModels,
+    staleTime: 30_000,
+  });
+}
+
+export function useUsers() {
+  return useQuery<UserSummary[], ApiError>({
+    queryKey: qk.users(),
+    queryFn: getUsers,
+  });
+}
+
+export function useImages(user?: string, tier = "all", q?: string) {
+  return useQuery<ImageList, ApiError>({
+    queryKey: qk.images(user, tier, q),
+    queryFn: () => getImages(user, tier, q),
+    // A new filter keeps the current grid on screen while it loads.
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useImage(user: string | undefined, imageId: string | undefined) {
+  return useQuery<ImageRecord, ApiError>({
+    queryKey: [...qk.image(), user, imageId],
+    queryFn: () => getImage(user as string, imageId as string),
+    enabled: !!user && !!imageId,
+    retry: (count, error) => !error.isNotFound && count < 2,
+  });
+}
+
+/**
+ * A short-lived link to show an image (thumbnail or detail view). Cached for
+ * well under its lifetime, so a rendered `<img>` never points at an expired URL.
+ */
+export function useImageLink(record: ImageRecord | undefined, ttlSeconds = 900) {
+  return useQuery<PresignedLink, ApiError>({
+    queryKey: [...qk.image(), "link", record?.user, record?.image_id, record?.output_key],
+    queryFn: () =>
+      createImageLink(record?.user as string, record?.image_id as string, ttlSeconds),
+    enabled: !!record,
+    staleTime: Math.max(30, ttlSeconds - 120) * 1000,
+  });
+}
+
+/** Everything a stored image appears in: lists, detail, users, the explorer. */
+export function invalidateImageViews(qc: QueryClient) {
+  qc.invalidateQueries({ queryKey: [...qk.all, "images"] });
+  qc.invalidateQueries({ queryKey: qk.users() });
+  qc.invalidateQueries({ queryKey: [...qk.all, "files"] });
+  qc.invalidateQueries({ queryKey: qk.stats() });
+}
+
+// --- Jobs --------------------------------------------------------------------
+
+export function useJobs() {
+  return useQuery<GenerationJob[], ApiError>({
+    queryKey: qk.jobs(),
+    queryFn: getJobs,
+    refetchInterval: (query) =>
+      (query.state.data ?? []).some(isJobActive) ? JOB_POLL_MS * 2 : false,
+  });
+}
+
+/** Poll one job until it finishes; on success the new images exist, so refresh the views. */
+export function useJob(jobId: string | undefined) {
+  const qc = useQueryClient();
+  const query = useQuery<GenerationJob, ApiError>({
+    queryKey: [...qk.job(), jobId],
+    queryFn: () => getJob(jobId as string),
+    enabled: !!jobId,
+    refetchInterval: (q) => (isJobActive(q.state.data) || !q.state.data ? JOB_POLL_MS : false),
+  });
+  const status = query.data?.status;
+  useEffect(() => {
+    if (status === "succeeded") invalidateImageViews(qc);
+    if (status === "succeeded" || status === "failed") {
+      qc.invalidateQueries({ queryKey: qk.jobs() });
+    }
+  }, [qc, status]);
+  return query;
+}
+
+// --- Mutations ---------------------------------------------------------------
+
+export function useGenerateImages() {
+  const qc = useQueryClient();
+  return useMutation<GenerationJob, ApiError, GenerateImagesRequest>({
+    mutationFn: generateImages,
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.jobs() }),
+  });
+}
+
+export function useDeleteImage() {
+  const qc = useQueryClient();
+  return useMutation<unknown, ApiError, { user: string; imageId: string }>({
+    mutationFn: ({ user, imageId }) => deleteImage(user, imageId),
+    onSuccess: () => invalidateImageViews(qc),
+  });
+}
+
+/** A delivery link is minted per click (it expires), so it is a mutation, never cached. */
+export function useCreateLink() {
+  return useMutation<
+    PresignedLink,
+    ApiError,
+    { user: string; imageId: string; expiresInSeconds: number }
+  >({
+    mutationFn: ({ user, imageId, expiresInSeconds }) =>
+      createImageLink(user, imageId, expiresInSeconds),
+  });
+}
+
+export function useAgeJob() {
+  const qc = useQueryClient();
+  return useMutation<AgeJobResult, ApiError, AgeJobRequest>({
+    mutationFn: runAgeJob,
+    onSuccess: (result) => {
+      if (!result.dry_run) invalidateImageViews(qc);
+    },
+  });
+}
+
+export function useEraseAudit(user?: string) {
+  return useQuery<EraseAuditRecord[], ApiError>({
+    queryKey: qk.eraseAudit(user),
+    queryFn: () => getEraseAudit(user),
+  });
+}
+
+export function useEraseUser() {
+  const qc = useQueryClient();
+  return useMutation<EraseResult, ApiError, { user: string; dryRun: boolean }>({
+    mutationFn: ({ user, dryRun }) => eraseUser(user, dryRun),
+    onSettled: (_result, _error, { dryRun }) => {
+      if (dryRun) return;
+      invalidateImageViews(qc);
+      qc.invalidateQueries({ queryKey: [...qk.all, "audit"] });
     },
   });
 }

@@ -51,6 +51,13 @@ class FileMetadataDetail(ResponseModel):
     image_height: int | None = Field(
         default=None, description="Image-specific: pixel height. Null for non-images."
     )
+    png_text: dict[str, str] | None = Field(
+        default=None,
+        description=(
+            "PNG-specific: tEXt/iTXt chunks (generated images carry ai_generated, "
+            "model, model_revision, quantization, seed and image_id). Null otherwise."
+        ),
+    )
     exif: dict[str, str] | None = Field(
         default=None,
         description=(

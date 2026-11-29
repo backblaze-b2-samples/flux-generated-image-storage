@@ -2,8 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import {
-  LayoutDashboard,
-  Upload,
+  Archive,
+  ImagePlus,
+  Library,
+  Users,
   FolderOpen,
   Settings,
   Sparkles,
@@ -36,9 +38,11 @@ interface CommandPaletteProps {
 }
 
 const routes = [
-  { label: "Dashboard", href: "/", icon: LayoutDashboard },
-  { label: "Upload", href: "/upload", icon: Upload },
-  { label: "Files", href: "/files", icon: FolderOpen },
+  { label: "Library", href: "/", icon: Library },
+  { label: "Generate", href: "/generate", icon: ImagePlus },
+  { label: "Archive", href: "/archive", icon: Archive },
+  { label: "Users", href: "/users", icon: Users },
+  { label: "Bucket Explorer", href: "/files", icon: FolderOpen },
   { label: "Settings", href: "/settings", icon: Settings },
   { label: "Design System", href: "/design", icon: Sparkles },
 ];
@@ -75,7 +79,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
       <CommandInput placeholder="Search files or jump to a page..." />
       <CommandList>
         <CommandEmpty>
-          {/* On a route that never fetched the list (e.g. /upload) the query
+          {/* On a route that never fetched the list (e.g. /generate) the query
               starts cold when the palette opens, so a flat "No matches found."
               told the user their file didn't exist while it was visible on the
               page behind the dialog. Say we're still looking instead. */}

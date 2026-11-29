@@ -1,36 +1,29 @@
 import Link from "next/link";
-import { Upload } from "lucide-react";
+import { ImagePlus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { StatsCards } from "@/components/dashboard/stats-cards";
-import { RecentUploadsTable } from "@/components/dashboard/recent-uploads-table";
-import { UploadChart } from "@/components/dashboard/upload-chart";
+import { ImageLibrary } from "@/components/images/image-library";
 
-export default function DashboardPage() {
+export default function LibraryPage() {
   return (
     <div className="space-y-8">
-      <div className="animate-fade-in border-b border-border pb-5 flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="page-title">Dashboard</h1>
-          <p className="text-sm text-muted-foreground mt-1.5">
-            Overview of your Backblaze B2 storage activity.
+      <div className="animate-fade-in flex flex-wrap items-start justify-between gap-4 border-b border-border pb-5">
+        <div className="min-w-0">
+          <h1 className="page-title">Library</h1>
+          <p className="mt-1.5 max-w-prose text-sm text-muted-foreground">
+            Every generated image under <code>flux/outputs/</code>, found through its user&apos;s
+            manifest, in whichever tier it sits now. Thumbnails load through short-lived links.
           </p>
         </div>
-        <Button asChild size="sm" className="h-8">
-          <Link href="/upload">
-            <Upload className="h-3.5 w-3.5" />
-            Upload files
+        <Button asChild size="sm" className="h-8 shrink-0">
+          <Link href="/generate">
+            <ImagePlus aria-hidden="true" className="h-3.5 w-3.5" />
+            Generate images
           </Link>
         </Button>
       </div>
-      <StatsCards />
-      <div className="grid gap-6 lg:grid-cols-2">
-        <div className="animate-fade-in-up stagger-3">
-          <UploadChart />
-        </div>
-        <div className="animate-fade-in-up stagger-4">
-          <RecentUploadsTable />
-        </div>
+      <div className="animate-fade-in-up stagger-2">
+        <ImageLibrary />
       </div>
     </div>
   );

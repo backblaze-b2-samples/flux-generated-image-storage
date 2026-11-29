@@ -1,0 +1,176 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { Archive } from "lucide-react";
+import { toast } from "sonner";
+
+import type { AgeJobResult } from "@flux-generated-image-storage/shared";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { imageHref } from "@/lib/image-links";
+import { formatDate } from "@/lib/utils";
+import { useAgeJob, useUsers } from "@/lib/queries";
+
+const ALL = "__all__";
+
+/**
+ * Run the age job: move outputs older than N days from outputs/recent/ to
+ * outputs/archive/<user>/<yyyy-mm>/, dry run first. `as_of` previews a future date.
+ */
+export function ArchiveForm({ initialUser, initialDays }: { initialUser?: string; initialDays?: string }) {
+  const { data: users = [] } = useUsers();
+  const age = useAgeJob();
+  const [user, setUser] = useState(initialUser ?? ALL);
+  const [days, setDays] = useState(initialDays ?? "");
+  const [asOf, setAsOf] = useState("");
+  const [dryRun, setDryRun] = useState(true);
+  const [result, setResult] = useState<AgeJobResult>();
+  const daysValid = days === "" || /^\d+$/.test(days);
+
+  const run = () => {
+    age.mutate(
+      {
+        user: user === ALL ? null : user,
+        older_than_days: days === "" ? null : Number(days),
+        // A date picker gives a calendar day; age as of the end of that day (UTC).
+        as_of: asOf ? `${asOf}T23:59:59Z` : null,
+        dry_run: dryRun,
+      },
+      {
+        onSuccess: (r) => {
+          setResult(r);
+          toast.success(r.dry_run ? "Dry run complete" : "Age job applied", {
+            description: `${r.moves.length} output${r.moves.length === 1 ? "" : "s"} ${r.dry_run ? "would move" : "moved"}.`,
+          });
+        },
+        onError: (e) => toast.error("Age job failed", { description: e.message }),
+      },
+    );
+  };
+
+  return (
+    <div className="space-y-6">
+      <Card>
+        <CardHeader className="border-b border-border py-4 px-5">
+          <CardTitle className="card-title">Age job</CardTitle>
+        </CardHeader>
+        <CardContent className="p-5 grid gap-5 sm:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor="age-user">User</Label>
+            <Select value={user} onValueChange={setUser}>
+              <SelectTrigger id="age-user" className="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>All users</SelectItem>
+                {users.map((u) => (
+                  <SelectItem key={u.user} value={u.user}>
+                    {u.user} ({u.recent_count} recent)
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="age-days">Older than (days)</Label>
+            <Input
+              id="age-days"
+              inputMode="numeric"
+              placeholder="30"
+              value={days}
+              onChange={(e) => setDays(e.target.value.trim())}
+              aria-invalid={!daysValid}
+              className="font-mono"
+            />
+            <p className={daysValid ? "text-xs text-muted-foreground" : "text-xs text-destructive"}>
+              {daysValid ? "Leave empty for the server default, ARCHIVE_AFTER_DAYS (30)." : "Whole days only."}
+            </p>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="age-as-of">As of</Label>
+            <Input id="age-as-of" type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} />
+            <p className="text-xs text-muted-foreground">
+              Leave empty for now; set a future date to preview aging.
+            </p>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="age-dry-run">Dry run</Label>
+            <div className="flex items-center gap-3">
+              <Switch id="age-dry-run" checked={dryRun} onCheckedChange={setDryRun} />
+              <span className="text-sm text-muted-foreground">
+                {dryRun ? "Lists the moves, changes nothing" : "Copies, verifies, rewrites manifests, then deletes recent copies"}
+              </span>
+            </div>
+          </div>
+          <div className="sm:col-span-2 flex justify-end">
+            <Button onClick={run} disabled={age.isPending || !daysValid} variant={dryRun ? "default" : "destructive"}>
+              <Archive className="h-4 w-4" aria-hidden="true" />
+              {age.isPending ? "Running..." : dryRun ? "Preview moves" : "Archive now"}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      {result && (
+        <Card>
+          <CardHeader className="border-b border-border py-4 px-5">
+            <CardTitle className="card-title flex flex-wrap items-center gap-2">
+              {result.dry_run ? "Proposed moves" : "Applied moves"}
+              <Badge variant="outline">{result.moves.length}</Badge>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-0">
+            <p className="px-5 py-3 text-xs text-muted-foreground">
+              Cutoff {formatDate(result.cutoff)} ({result.older_than_days} days before{" "}
+              {formatDate(result.as_of)}). {result.kept_count} recent output
+              {result.kept_count === 1 ? "" : "s"} stay; {result.orphans_removed} orphan
+              {result.orphans_removed === 1 ? "" : "s"} removed.
+            </p>
+            {result.moves.length > 0 && (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>User</TableHead>
+                    <TableHead>Image</TableHead>
+                    <TableHead>Created</TableHead>
+                    <TableHead>To key</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {result.moves.map((m) => (
+                    <TableRow key={`${m.user}/${m.image_id}`}>
+                      <TableCell className="font-mono text-xs">{m.user}</TableCell>
+                      <TableCell className="font-mono text-xs">
+                        <Link href={imageHref(m.user, m.image_id)} className="hover:underline">{m.image_id}</Link>
+                      </TableCell>
+                      <TableCell className="text-xs">{formatDate(m.created_at)}</TableCell>
+                      <TableCell className="font-mono text-xs break-all">{m.to_key}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}
