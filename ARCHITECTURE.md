@@ -78,7 +78,7 @@ services/api/
 - **Local dev**: `pnpm dev` runs both services via `concurrently`
   - Web: `localhost:3000`
   - API: `localhost:8000`; generation runs on the local accelerator (CUDA, then Apple MPS with the GGUF transformer, then CPU)
-- **GPU host**: the API needs a GPU to generate, so `deployment_targets` is empty and there is no Vercel or Railway configuration. The reference run uses a Vultr A40 48 GB in `lax` with bf16 weights; [infra/gpu-vm/README.md](infra/gpu-vm/README.md) covers the driver check, venv, `HF_HOME`, `pnpm gpu:preflight`, the CLI validation run, the SSH tunnel to the UI and teardown.
+- **GPU host**: the API needs a GPU to generate, so `deployment_targets` is empty and there is no Vercel or Railway configuration. The reference configuration uses a single NVIDIA A40 48 GB on a GPU cloud of your choice with bf16 weights; [infra/gpu-vm/README.md](infra/gpu-vm/README.md) covers the driver check, venv, `HF_HOME`, `pnpm gpu:preflight`, the CLI validation run, the SSH tunnel to the UI and teardown.
 
 External provisioning and deployment remain explicit user-approved actions.
 
