@@ -1,7 +1,7 @@
-# GPU host runbook (Vultr A40 48 GB, region `lax`)
+# GPU host runbook (NVIDIA A40 48 GB)
 
 How to run this sample and its model gates on one rented CUDA machine. It was
-written for a Vultr Cloud GPU instance with an NVIDIA A40 (48 GB) in `lax` on
+written for a single NVIDIA A40 48 GB on a GPU cloud of your choice, running
 Ubuntu 22.04 or 24.04; any Linux host with one NVIDIA GPU works the same way. The
 reference run uses the official bf16 weights (`FLUX_QUANT=bf16`), which need about
 34 GB and fit an A40 without CPU offload. Provisioning a paid instance is a
@@ -19,9 +19,8 @@ nvidia-smi
 ```
 
 You should see the GPU, its memory (about 46 GB usable on an A40) and a CUDA
-version of 12.x or newer. If `nvidia-smi` is missing, use the provider's GPU image
-(Vultr ships one with the driver preinstalled) rather than installing a driver by
-hand.
+version of 12.x or newer. If `nvidia-smi` is missing, pick an image with the
+NVIDIA driver preinstalled rather than installing a driver by hand.
 
 ## 2. Install the toolchain
 
