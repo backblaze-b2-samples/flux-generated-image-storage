@@ -38,9 +38,21 @@ class GeneratedBatch:
 
 # Called after each denoising step with (step, total_steps).
 StepCallback = Callable[[int, int], None]
-# Called when a generation enters a stage: (stage, optional human-readable detail).
-# Stages: "loading" (first-run download and load), "generating", "saving".
-StageCallback = Callable[[str, str | None], None]
+
+
+class StageCallback(Protocol):
+    """Called when a generation enters a stage or advances within one.
+
+    Stages: "loading" (download if needed, then load), "encoding" (text
+    encoders), "generating" (denoising steps, reported through StepCallback),
+    "decoding" (VAE decode to pixels), "saving" (uploads, then the manifest).
+    `done`/`total` count units within the stage (model parts while loading,
+    uploads plus the manifest while saving); None when the stage has no count.
+    """
+
+    def __call__(
+        self, stage: str, detail: str | None, done: int | None = None, total: int | None = None
+    ) -> None: ...
 
 
 @dataclass(frozen=True)

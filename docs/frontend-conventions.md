@@ -64,6 +64,10 @@ deleteMutation.mutate(file.key, {
 `useDeleteFile()` already calls `queryClient.invalidateQueries({ queryKey: qk.all })`
 on success: every consumer of `useFiles` / `useFileStats` re-fetches lazily.
 
+When a refetch is slow and the mutation's result already says what changed,
+apply it to the cache first (`setQueryData`), then invalidate: `useAgeJob`,
+`useEraseUser` and `useDeleteImage` do this for the `/users` counts.
+
 **Add or change an endpoint**: follow the matching column:
 
 | Required surface | Frontend-consumed | Backend-only | Generated? |

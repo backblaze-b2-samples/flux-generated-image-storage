@@ -22,6 +22,15 @@ from app.config.models import (
     FluxWeights,
     resolve_weights,
 )
+from app.repo.flux_progress import (
+    loading_detail,
+    loading_total,
+    make_encode_hook,
+    make_step_callback,
+    module_names,
+    move_components,
+    weights_cached,
+)
 from app.types.generation import (
     DeviceProbe,
     GeneratedBatch,
@@ -166,24 +175,41 @@ class FluxGenerator:
             self._device_pref, torch.cuda.is_available, lambda: _mps_available(torch)
         )
         weights = resolve_weights(self._quant, device)
-        on_stage(
-            "loading",
-            f"Loading {weights.label} onto {device} (the first run downloads the weights "
-            "from huggingface.co)",
-        )
-        logger.info("Loading %s@%s (%s) on %s", weights.hf_repo, weights.revision,
-                    weights.quantization, device)
-        transformer = _load_transformer(torch, weights)
-        extra = {"transformer": transformer} if transformer is not None else {}
-        pipe = FluxPipeline.from_pretrained(
-            weights.hf_repo, revision=weights.revision, torch_dtype=torch.bfloat16, **extra
-        )
+        detail = loading_detail(weights, device, weights_cached(weights))
+        has_gguf = weights.gguf_repo is not None and weights.gguf_file is not None
         vram_gb = None
         if device == "cuda":
             vram_gb = torch.cuda.get_device_properties(0).total_memory / 1024**3
-        if resolve_offload(self._cpu_offload, device, vram_gb):
+        offload = resolve_offload(self._cpu_offload, device, vram_gb)
+        # The part count is fixed before the first part, so "part N of M" never
+        # changes its M mid-load.
+        total = loading_total(has_gguf, offload)
+        load_units = 2 if has_gguf else 1
+        logger.info("Loading %s@%s (%s) on %s", weights.hf_repo, weights.revision,
+                    weights.quantization, device)
+        on_stage("loading", f"{detail}: transformer" if has_gguf else detail, 0, total)
+        transformer = _load_transformer(torch, weights)
+        extra = {"transformer": transformer} if transformer is not None else {}
+        if has_gguf:
+            on_stage("loading", f"{detail}: text encoders and VAE", 1, total)
+        pipe = FluxPipeline.from_pretrained(
+            weights.hf_repo, revision=weights.revision, torch_dtype=torch.bfloat16, **extra
+        )
+        if offload:
+            on_stage("loading", "Enabling model CPU offload", load_units, total)
             pipe.enable_model_cpu_offload()
         else:
+            # One reported unit per weight-holding component: the move onto
+            # the device is tens of seconds on MPS, so show which one is moving.
+            # pipe.to() afterwards finds every module in place and changes nothing.
+            total = max(total, load_units + len(module_names(pipe.components)))
+            move_components(
+                pipe.components, device,
+                lambda i, name: on_stage(
+                    "loading", f"Moving the {name.replace('_', ' ')} onto {device}",
+                    load_units + i, total,
+                ),
+            )
             pipe.to(device)
         self._pipe, self._weights, self._device = pipe, weights, device
 
@@ -193,10 +219,9 @@ class FluxGenerator:
         on_step: StepCallback,
         on_stage: StageCallback | None = None,
     ) -> GeneratedBatch:
-        stage = on_stage or (lambda _stage, _detail: None)
+        stage: StageCallback = on_stage or (lambda *_args, **_kwargs: None)
         with self._lock:
             self._load(stage)
-            stage("generating", None)
             import diffusers
             import torch
 
@@ -204,26 +229,37 @@ class FluxGenerator:
             if device == "cuda":
                 torch.cuda.reset_peak_memory_stats()
 
-            def _callback(_pipe, step: int, _timestep, callback_kwargs):
-                on_step(step + 1, spec.num_inference_steps)
-                return callback_kwargs
-
+            # The pipeline runs CLIP, then T5, before the first step. A forward
+            # hook on T5 ends this stage once the device finished it (step 0),
+            # so the first denoising step reads as its own stage. Calling
+            # encode_prompt() separately would change the output for a given
+            # seed, so encoding stays inside the pipeline call.
+            stage("encoding", "Running the CLIP and T5 text encoders")
+            encoder = self._pipe.text_encoder_2 or self._pipe.text_encoder
+            hook = encoder.register_forward_hook(
+                make_encode_hook(torch, device, spec.num_inference_steps, on_step)
+            )
             # One CPU generator per image: image i always uses seed + i, on any device.
             generators = [
                 torch.Generator(device="cpu").manual_seed(spec.seed + i)
                 for i in range(spec.num_images)
             ]
-            result = self._pipe(
-                prompt=spec.prompt,
-                height=spec.height,
-                width=spec.width,
-                num_images_per_prompt=spec.num_images,
-                num_inference_steps=spec.num_inference_steps,
-                guidance_scale=spec.guidance_scale,
-                max_sequence_length=spec.max_sequence_length or MAX_SEQUENCE_LENGTH,
-                generator=generators,
-                callback_on_step_end=_callback,
-            )
+            try:
+                result = self._pipe(
+                    prompt=spec.prompt,
+                    height=spec.height,
+                    width=spec.width,
+                    num_images_per_prompt=spec.num_images,
+                    num_inference_steps=spec.num_inference_steps,
+                    guidance_scale=spec.guidance_scale,
+                    max_sequence_length=spec.max_sequence_length or MAX_SEQUENCE_LENGTH,
+                    generator=generators,
+                    callback_on_step_end=make_step_callback(
+                        torch, device, spec.num_inference_steps, spec.num_images, on_step, stage
+                    ),
+                )
+            finally:
+                hook.remove()
             weights = self._weights
             assert weights is not None
             return GeneratedBatch(
@@ -236,3 +272,4 @@ class FluxGenerator:
                 torch_version=torch.__version__,
                 peak_memory_bytes=peak_memory_bytes(torch, device),
             )
+

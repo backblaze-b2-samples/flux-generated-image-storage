@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { Archive, Clock, ImageIcon, ImagePlus, Loader2 } from "lucide-react";
 
 import type { ImageRecord } from "@flux-generated-image-storage/shared";
@@ -44,7 +45,9 @@ const TIERS = [
  * presigned link. The full-bucket view stays at /files.
  */
 export function ImageLibrary() {
-  const [user, setUser] = useState(ALL);
+  // `/?user=<name>` (e.g. "View in Library" after a job) opens filtered to that user.
+  const initialUser = useSearchParams().get("user");
+  const [user, setUser] = useState(initialUser || ALL);
   const [tier, setTier] = useState("all");
   const [q, setQ] = useState("");
   const [search, setSearch] = useState("");

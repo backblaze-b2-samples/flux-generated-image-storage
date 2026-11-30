@@ -48,6 +48,10 @@
     "delete /users/{user}/images/{image_id}": { "route": "deleteImage" },
     "post /users/{user}/images/{image_id}/link": { "route": "imageLink" },
     "post /age": { "route": "ageJob" },
+    "get /age/progress": {
+      "route": "ageProgress",
+      "query": { "name": "ageProgress", "segments": ["age", "progress"] }
+    },
     "post /users/{user}/erase": { "route": "eraseUser" },
     "get /audit/erase": {
       "route": "eraseAudit",

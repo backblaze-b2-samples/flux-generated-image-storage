@@ -59,3 +59,19 @@ Known tech debt items. Agents update this when they discover or create tech debt
 | Custom `FileNotFoundError` shadowed the built-in | Renamed to `FileNotFoundServiceError` |
 | Dropzone accepted any file type client-side | `accept` allow-list mirroring backend `ALLOWED_TYPES` (tested for drift) |
 | No test harness for feature specs | pytest suite across upload, files, activity, errors, validation, rate limit, pagination |
+
+## 2026-11-30 — verify
+
+- friction (unresolved after 3 rounds): /users — table rows are plain text with no link → no way from a user's row to that user's images; add a link to `/?user=<id>` (.local/verify/A/r3-11-users.png)
+- friction (unresolved after 3 rounds): /users after a real erase — Dry run stays off ("Deletes for real") and "Erase user" stays enabled with no user chosen → reset the form to dry run after a completed erase (.local/verify/A/r3-22-erase-result.png)
+- friction (unresolved after 3 rounds): /archive Archiving card — "Moved 0 of 2 images" with an empty bar for ~10s and no spinner → add an animated element or per-move sub-progress (.local/verify/B/r3-12-archive-running.png)
+- /image detail — at 1440x900 the action row (Get link, Use these settings, Preview archiving, Delete) is clipped at the fold → bring the actions above the image or cap the image height (.local/verify/A/r3-12-detail-viewport.png)
+- /archive — the age field defaults to 30 days, so a new user sees nothing to move unless they arrive via "Preview archiving" (days=0) → explain the default or link to it (.local/verify/A/r3-13-archive-preview.png)
+- /users Erase audit log — the table is a skeleton for about 4s after load (the endpoint re-reads every audit record) → show a refreshing hint or speed up the listing (.local/verify/C/r3-13-audit-log.png)
+- /users after an erase — the new audit row appears only after the slow audit refetch, with no "refreshing" indicator (.local/verify/B/r3-20-erase-finished.png)
+- / Library grid — 1024x576 outputs are cropped to 278x278 squares (object-fit cover) → letterbox or keep aspect in the grid (.local/verify/C/r3-alt-04-library-user.png)
+- /generate — a finished job keeps the progressbar role at 100%, so tooling and assistive tech read it as busy → drop the progressbar role or mark it complete on Succeeded (.local/verify/A/r3-05-job-final.png)
+- /archive — an input of `-5` says "Whole days only." → say the value must be zero or more (.local/verify/B/r1-13c-archive-invalid-days.png)
+- /archive result — the cutoff shows a time the user never picked (end of day in UTC, rendered local) → show the chosen date only (.local/verify/B/r2-13-archive-applied.png)
+- /users Erase a user — with no users the "Choose a user" select opens as an empty zero-height popup → show a "No users yet" item (.local/verify/A/users-erase-empty-select.png)
+- / Library — card skeletons carry no aria-busy and thumbnails load full-size PNGs lazily (several seconds to paint) → announce loading and consider a smaller preview (.local/verify/B/r1-06-library.png)

@@ -10,7 +10,7 @@ from app.types.base import ResponseModel
 Tier = Literal["recent", "archive"]
 TierFilter = Literal["recent", "archive", "all"]
 JobStatus = Literal["queued", "running", "succeeded", "failed"]
-JobStage = Literal["loading", "generating", "saving"]
+JobStage = Literal["loading", "encoding", "generating", "decoding", "saving"]
 ResolutionName = Literal["512", "768", "1024", "landscape", "portrait"]
 
 # Mirrors app.config.layout.USER_PATTERN (types sits below config).
@@ -129,6 +129,19 @@ class GenerationJob(ResponseModel):
         default=None, description="What a running job is doing now; null when not running."
     )
     stage_detail: str | None = None
+    stage_done: int | None = Field(
+        default=None,
+        description="Units of the current stage finished (model parts while loading, uploads "
+        "plus the manifest while saving); null when the stage has no count.",
+    )
+    stage_total: int | None = None
+    loaded_model: bool = Field(
+        default=False,
+        description="Whether this job loaded the model before generating (the first job after "
+        "the API starts); its progress bar then gives loading the first share.",
+    )
+    width: int = Field(default=0, description="Output width in pixels; 0 when unknown.")
+    height: int = Field(default=0, description="Output height in pixels; 0 when unknown.")
     step: int
     total_steps: int
     image_ids: list[str] = Field(default_factory=list)

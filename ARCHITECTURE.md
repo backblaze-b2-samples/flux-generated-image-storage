@@ -153,6 +153,7 @@ still in step.
 | `DELETE /files-by-key` | `DeleteFileResponse` | `fileByKeyDelete` |
 | `DELETE /files/{key}` | `DeleteFileResponse` | `legacyFileDelete` |
 | `DELETE /users/{user}/images/{image_id}` | `DeleteImageResponse` | `deleteImage` |
+| `GET /age/progress` | `AgeProgress` | `ageProgress` |
 | `GET /audit/erase` | `EraseAuditRecord[]` | `eraseAudit` |
 | `GET /files` | `FileMetadata[]` | `files` |
 | `GET /files-by-key/detail` | `FileMetadataDetail` | `fileByKeyDetail` |

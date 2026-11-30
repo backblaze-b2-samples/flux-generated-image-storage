@@ -43,6 +43,8 @@ class JobQueue:
             prompt=prepared.spec.prompt,
             status="queued",
             num_images=prepared.spec.num_images,
+            width=prepared.spec.width,
+            height=prepared.spec.height,
             step=0,
             total_steps=prepared.spec.num_inference_steps,
             created_at=self._clock(),
@@ -101,11 +103,15 @@ class JobQueue:
         self._update(job_id, status="running", started_at=self._clock())
 
         def on_step(step: int, total: int) -> None:
-            self._update(job_id, stage="generating", stage_detail=None, step=step,
-                         total_steps=total)
+            self._update(job_id, stage="generating", stage_detail=None, stage_done=None,
+                         stage_total=None, step=step, total_steps=total)
 
-        def on_stage(stage: str, detail: str | None) -> None:
-            self._update(job_id, stage=stage, stage_detail=detail)
+        def on_stage(
+            stage: str, detail: str | None, done: int | None = None, total: int | None = None
+        ) -> None:
+            loaded = {"loaded_model": True} if stage == "loading" else {}
+            self._update(job_id, stage=stage, stage_detail=detail, stage_done=done,
+                         stage_total=total, **loaded)
 
         try:
             records = self._runner(prepared, on_step, on_stage)
@@ -115,13 +121,15 @@ class JobQueue:
             self.failed += 1
             self._update(
                 job_id, status="failed", error=str(e) or type(e).__name__,
-                stage=None, stage_detail=None, finished_at=self._clock(),
+                stage=None, stage_detail=None, stage_done=None, stage_total=None,
+                finished_at=self._clock(),
             )
             return
         self.succeeded += 1
         self.images_generated += len(records)
         self._update(
             job_id, status="succeeded", image_ids=[r.image_id for r in records], links=links,
-            stage=None, stage_detail=None, step=prepared.spec.num_inference_steps,
+            stage=None, stage_detail=None, stage_done=None, stage_total=None,
+            step=prepared.spec.num_inference_steps,
             finished_at=self._clock(),
         )

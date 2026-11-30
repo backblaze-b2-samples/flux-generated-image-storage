@@ -15,6 +15,24 @@ export function imageHref(user: string, imageId: string): string {
   return `/image?${new URLSearchParams({ user, id: imageId })}`;
 }
 
+/** The Library, filtered to one user when given. */
+export function libraryHref(user?: string): string {
+  return user ? `/?${new URLSearchParams({ user })}` : "/";
+}
+
+/**
+ * How the image page reads a failed load: a 404 is permanent (the image was
+ * deleted or erased), so Retry cannot help and only the way back is offered.
+ */
+export function imageLoadFailure(error: { isNotFound?: boolean } | null | undefined): {
+  title: string;
+  retry: boolean;
+} {
+  return error?.isNotFound
+    ? { title: "Image not found", retry: false }
+    : { title: "Couldn't load the image", retry: true };
+}
+
 export interface GenerateDefaults {
   user?: string;
   prompt?: string;

@@ -1,7 +1,9 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { ImagePlus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ImageLibrary } from "@/components/images/image-library";
 
 export default function LibraryPage() {
@@ -23,7 +25,9 @@ export default function LibraryPage() {
         </Button>
       </div>
       <div className="animate-fade-in-up stagger-2">
-        <ImageLibrary />
+        <Suspense fallback={<Skeleton className="h-96 w-full" />}>
+          <ImageLibrary />
+        </Suspense>
       </div>
     </div>
   );

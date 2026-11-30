@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
 import {
   Select,
@@ -27,9 +28,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { ageProgressText } from "@/lib/age-progress";
 import { imageHref } from "@/lib/image-links";
 import { formatDate } from "@/lib/utils";
-import { useAgeJob, useUsers } from "@/lib/queries";
+import { useAgeJob, useAgeProgress, useUsers } from "@/lib/queries";
 
 const ALL = "__all__";
 
@@ -46,8 +48,13 @@ export function ArchiveForm({ initialUser, initialDays }: { initialUser?: string
   const [dryRun, setDryRun] = useState(true);
   const [result, setResult] = useState<AgeJobResult>();
   const daysValid = days === "" || /^\d+$/.test(days);
+  // A real run moves one image every few seconds: poll its counts meanwhile.
+  const realRunPending = age.isPending && age.variables?.dry_run === false;
+  const { data: progress } = useAgeProgress(realRunPending);
 
   const run = () => {
+    // The previous result describes another run: never leave it on screen.
+    setResult(undefined);
     age.mutate(
       {
         user: user === ALL ? null : user,
@@ -128,6 +135,8 @@ export function ArchiveForm({ initialUser, initialDays }: { initialUser?: string
           </div>
         </CardContent>
       </Card>
+
+      {realRunPending && <AgeRunProgress text={ageProgressText(progress)} />}
 
       {result && (
         <Card>
@@ -215,5 +224,29 @@ export function ArchiveForm({ initialUser, initialDays }: { initialUser?: string
         </Card>
       )}
     </div>
+  );
+}
+
+function AgeRunProgress({ text }: { text: ReturnType<typeof ageProgressText> }) {
+  return (
+    <Card>
+      <CardHeader className="border-b border-border py-4 px-5">
+        <CardTitle className="card-title">Archiving</CardTitle>
+      </CardHeader>
+      <CardContent className="p-5 space-y-3 text-sm" aria-live="polite">
+        <p className="font-medium">{text.label}</p>
+        {text.percent !== null && (
+          // The kit's Progress does not forward `value` to the Radix root, so set
+          // the ARIA attributes here; Radix spreads them over its defaults.
+          <Progress
+            value={text.percent}
+            aria-label="Archive progress"
+            aria-valuenow={text.percent}
+            aria-valuetext={`${text.percent}%`}
+          />
+        )}
+        {text.detail && <p className="text-muted-foreground">{text.detail}</p>}
+      </CardContent>
+    </Card>
   );
 }

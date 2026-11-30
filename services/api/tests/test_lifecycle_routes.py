@@ -51,6 +51,8 @@ async def test_age_users_erase_and_audit(client, fake):
     assert dry["dry_run"] is True and len(dry["moves"]) == 1
     applied = (await client.post("/age", json={"as_of": as_of, "dry_run": False})).json()
     assert applied["moves"][0]["image_id"] == record.image_id
+    progress = (await client.get("/age/progress")).json()
+    assert progress["running"] is False and progress["moved"] == 1 and progress["due"] == 1
     users = (await client.get("/users")).json()
     assert users[0]["archive_count"] == 1
     plan = (await client.post("/users/alice/erase", json={})).json()
