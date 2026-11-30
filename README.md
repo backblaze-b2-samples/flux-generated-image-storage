@@ -30,7 +30,27 @@ for an open model: generate on your own GPU, keep each user's outputs findable
 as they age, and erase a user completely on request.
 
 <!-- gen:begin readme-screenshots -->
+## What it looks like
 
+**Library**: every generated image across users, filterable by user and tier, with its seed, size and recent or archive badge.
+
+![Library grid of FLUX-generated images with tier, user and seed on each card](docs/images/library.png)
+
+**Image**: one output opened from the Library, with its full manifest entry (key, SHA-256, seed, model revision) and actions for links, archiving and delete.
+
+![Image detail page showing a generated cabin painting next to its manifest entry](docs/images/image-detail.png)
+
+**Generate**: prompt and FLUX.1 [schnell] settings on the left, the current job with its short-lived delivery links and recent jobs on the right.
+
+![Generate page with prompt, settings and a finished job with delivery links](docs/images/generate.png)
+
+**Archive**: a dry-run age job previewing which recent outputs would move to the archive prefix and their new keys.
+
+![Archive page showing a dry-run age job with proposed moves](docs/images/archive.png)
+
+**Users**: per-user image counts and bytes by tier, the erase form, and the audit log of completed erases.
+
+![Users page with per-user storage counts, the erase form and the erase audit log](docs/images/users.png)
 <!-- gen:end readme-screenshots -->
 
 ## How it works
