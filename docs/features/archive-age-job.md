@@ -1,4 +1,4 @@
-<!-- last_verified: 2026-11-29 -->
+<!-- last_verified: 2026-11-30 -->
 # Feature: Archive Age Job
 
 ## Purpose
@@ -6,7 +6,7 @@ Move outputs past a configurable age from the working prefix to a dated archive 
 
 ## Used By
 - UI: `/archive` (`ArchiveForm`)
-- API: `POST /age` with `AgeJobRequest`
+- API: `POST /age` with `AgeJobRequest`; `GET /age/progress` (`AgeProgress`: `running`, `dry_run`, `due`, `moved`, `failed`, `current_user`) for the latest run in this process
 - CLI / cron: `flux_store.py age [--user U] [--as-of ISO] [--older-than-days N] [--apply]`
 
 ## Core Functions
@@ -41,12 +41,15 @@ Move outputs past a configurable age from the working prefix to a dated archive 
 ## UX States
 - User Select (all users or one), days input (hint: empty means the server default, 30), as-of date picker (hint: empty for now, a future date previews aging), dry-run switch on by default; the button turns destructive when dry run is off
 - `/archive?user=<u>&days=<n>` pre-fills the form; the image page's "Preview archiving" links here with the image's age
+- Starting a run clears the previous result card, so a dry run's proposed moves never stay on screen during a real run
+- A real run's moves are applied to the cached user counts as the result arrives (the User Select's "(n recent)" agrees with it at once), then the users list is refetched for the server's numbers; a completed erase and an image delete update the same counts the same way
+- While a real run is pending, an "Archiving" card polls `GET /age/progress` every second and shows "Moved n of N images" with a bar (`lib/age-progress.ts`); a move takes seconds per image
 - Result card: cutoff, kept and orphan counts, a table of proposed or applied moves
 
 ## Verification
 - Test files: `services/api/tests/test_aging.py`, `test_lifecycle_routes.py`, `test_cli.py`
 - Test files also: `services/api/tests/test_aging_concurrency.py` (erase during a move, a user being erased is skipped, delete during a move, line removed mid-move, one failed move, archive sweep)
-- Required cases: cutoff boundary, month bucketing from `created_at`, dry run writes nothing, applied move removes every recent version and keeps the `sha256` metadata, idempotence, user filter, orphan grace window and busy-user skip
+- Required cases: cutoff boundary, month bucketing from `created_at`, dry run writes nothing, applied move removes every recent version and keeps the `sha256` metadata, idempotence, user filter, orphan grace window and busy-user skip, progress counts during and after a real run (`test_progress_stages.py`, `apps/web/src/lib/age-progress.test.ts`)
 - Focused verify command: `pnpm test:api`
 - Pass criteria: all green; the live self-test archives with `as_of = now + ARCHIVE_AFTER_DAYS + 1` days and proves no version remains at the recent keys
 

@@ -58,6 +58,19 @@ export interface AgeJobResult {
   stale_versions_pruned: number;
 }
 
+/** The latest age run in this API process, readable while it runs. */
+export interface AgeProgress {
+  current_user: string | null;
+  dry_run: boolean;
+  /** Images due to move, counted per user as reached. */
+  due: number;
+  failed: number;
+  finished_at: string | null;
+  moved: number;
+  running: boolean;
+  started_at: string | null;
+}
+
 export interface ArchiveMove {
   created_at: string;
   from_key: string;
@@ -203,20 +216,37 @@ export interface GenerationJob {
   created_at: string;
   error: string | null;
   finished_at: string | null;
+  /** Output height in pixels; 0 when unknown. */
+  height: number;
   image_ids: string[];
   job_id: string;
   /** Short-lived links to the new images on success. */
   links: PresignedLink[];
+  /**
+   * Whether this job loaded the model before generating (the first job
+   * after the API starts); its progress bar then gives loading the first
+   * share.
+   */
+  loaded_model: boolean;
   num_images: number;
   prompt: string;
   /** What a running job is doing now; null when not running. */
   stage: string | null;
   stage_detail: string | null;
+  /**
+   * Units of the current stage finished (model parts while loading,
+   * uploads plus the manifest while saving); null when the stage has no
+   * count.
+   */
+  stage_done: number | null;
+  stage_total: number | null;
   started_at: string | null;
   status: string;
   step: number;
   total_steps: number;
   user: string;
+  /** Output width in pixels; 0 when unknown. */
+  width: number;
 }
 
 export interface HTTPValidationError {

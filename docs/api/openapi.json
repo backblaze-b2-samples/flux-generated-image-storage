@@ -168,6 +168,84 @@
         "title": "AgeJobResult",
         "type": "object"
       },
+      "AgeProgress": {
+        "description": "The latest age run in this API process, readable while it runs.",
+        "properties": {
+          "current_user": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current User"
+          },
+          "dry_run": {
+            "default": true,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "due": {
+            "default": 0,
+            "description": "Images due to move, counted per user as reached.",
+            "title": "Due",
+            "type": "integer"
+          },
+          "failed": {
+            "default": 0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "moved": {
+            "default": 0,
+            "title": "Moved",
+            "type": "integer"
+          },
+          "running": {
+            "default": false,
+            "title": "Running",
+            "type": "boolean"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          }
+        },
+        "required": [
+          "running",
+          "dry_run",
+          "due",
+          "moved",
+          "failed",
+          "current_user",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "AgeProgress",
+        "type": "object"
+      },
       "ArchiveMove": {
         "properties": {
           "created_at": {
@@ -785,6 +863,12 @@
             ],
             "title": "Finished At"
           },
+          "height": {
+            "default": 0,
+            "description": "Output height in pixels; 0 when unknown.",
+            "title": "Height",
+            "type": "integer"
+          },
           "image_ids": {
             "items": {
               "type": "string"
@@ -804,6 +888,12 @@
             "title": "Links",
             "type": "array"
           },
+          "loaded_model": {
+            "default": false,
+            "description": "Whether this job loaded the model before generating (the first job after the API starts); its progress bar then gives loading the first share.",
+            "title": "Loaded Model",
+            "type": "boolean"
+          },
           "num_images": {
             "title": "Num Images",
             "type": "integer"
@@ -817,7 +907,9 @@
               {
                 "enum": [
                   "loading",
+                  "encoding",
                   "generating",
+                  "decoding",
                   "saving"
                 ],
                 "type": "string"
@@ -839,6 +931,29 @@
               }
             ],
             "title": "Stage Detail"
+          },
+          "stage_done": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Units of the current stage finished (model parts while loading, uploads plus the manifest while saving); null when the stage has no count.",
+            "title": "Stage Done"
+          },
+          "stage_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage Total"
           },
           "started_at": {
             "anyOf": [
@@ -873,6 +988,12 @@
           "user": {
             "title": "User",
             "type": "string"
+          },
+          "width": {
+            "default": 0,
+            "description": "Output width in pixels; 0 when unknown.",
+            "title": "Width",
+            "type": "integer"
           }
         },
         "required": [
@@ -883,6 +1004,11 @@
           "num_images",
           "stage",
           "stage_detail",
+          "stage_done",
+          "stage_total",
+          "loaded_model",
+          "width",
+          "height",
           "step",
           "total_steps",
           "image_ids",
@@ -1541,6 +1667,28 @@
           }
         },
         "summary": "Run Age Job",
+        "tags": [
+          "archive"
+        ]
+      }
+    },
+    "/age/progress": {
+      "get": {
+        "description": "Counts of the latest age run in this process; poll it while a real run is pending.",
+        "operationId": "age_progress_age_progress_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgeProgress"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Age Progress",
         "tags": [
           "archive"
         ]

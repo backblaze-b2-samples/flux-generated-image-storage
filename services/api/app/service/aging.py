@@ -25,6 +25,7 @@ because a copy resets LastModified. `as_of` overrides the clock.
 """
 
 import logging
+import threading
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
@@ -34,7 +35,13 @@ from app.repo.output_store import OutputStore
 from app.service.errors import InvalidRequestError
 from app.service.images import check_user, utcnow
 from app.types.images import ImageRecord
-from app.types.lifecycle import AgeFailure, AgeJobResult, ArchiveMove, ObjectVersionRef
+from app.types.lifecycle import (
+    AgeFailure,
+    AgeJobResult,
+    AgeProgress,
+    ArchiveMove,
+    ObjectVersionRef,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +70,19 @@ class AgingService:
         self.clock = clock
         self.busy_users = busy_users
         self.is_erasing = is_erasing
+        self._progress = AgeProgress()
+        self._progress_lock = threading.Lock()
+
+    def progress(self) -> AgeProgress:
+        """The latest run's counts so far: a real run takes seconds per image."""
+        with self._progress_lock:
+            return self._progress
+
+    def _report(self, **changes) -> None:
+        with self._progress_lock:
+            update = {k: getattr(self._progress, k) + v if k in ("due", "moved", "failed")
+                      else v for k, v in changes.items()}
+            self._progress = self._progress.model_copy(update=update)
 
     def age(
         self,
@@ -81,12 +101,18 @@ class AgingService:
             as_of=now, cutoff=now - timedelta(days=days), older_than_days=days,
             dry_run=dry_run, moves=[], kept_count=0, orphans_removed=0,
         )
-        for name in [user] if user else self._all_users():
-            with self.manifests.locked(name):
-                if self.is_erasing(name):
-                    result.skipped_users.append(name)
-                    continue
-                self._age_user(name, result)
+        with self._progress_lock:
+            self._progress = AgeProgress(running=True, dry_run=dry_run, started_at=self.clock())
+        try:
+            for name in [user] if user else self._all_users():
+                with self.manifests.locked(name):
+                    if self.is_erasing(name):
+                        result.skipped_users.append(name)
+                        continue
+                    self._report(current_user=name)
+                    self._age_user(name, result)
+        finally:
+            self._report(running=False, current_user=None, finished_at=self.clock())
         logger.info(
             "Age job: moved=%d kept=%d failed=%d skipped=%d orphans=%d dry_run=%s",
             len(result.moves), result.kept_count, len(result.failures),
@@ -104,6 +130,7 @@ class AgingService:
         recent = [r for r in self.manifests.read(user) if r.tier == "recent"]
         due = [r for r in recent if _aware(r.created_at) <= result.cutoff]
         result.kept_count += len(recent) - len(due)
+        self._report(due=len(due))
         for record in due:
             to_png, _ = layout.archive_keys(user, record.image_id, record.created_at)
             move = ArchiveMove(
@@ -112,11 +139,14 @@ class AgingService:
             )
             if result.dry_run:
                 result.moves.append(move)
+                self._report(moved=1)
                 continue
             try:
                 if self._move(record):
                     result.moves.append(move)
+                    self._report(moved=1)
             except RuntimeError as e:
+                self._report(failed=1)
                 logger.error("Age move failed for %s/%s", user, record.image_id, exc_info=True)
                 result.failures.append(
                     AgeFailure(user=user, image_id=record.image_id, error=str(e))

@@ -1,6 +1,7 @@
 import type {
   AgeJobRequest,
   AgeJobResult,
+  AgeProgress,
   DeleteFileResponse,
   DeleteImageResponse,
   EraseAuditRecord,
@@ -328,6 +329,10 @@ export async function getEraseAudit(user?: string) {
   return apiFetch<EraseAuditRecord[]>(
     `${API_CLIENT_ROUTES.eraseAudit.path}${query({ user })}`,
   );
+}
+
+export async function getAgeProgress() {
+  return apiFetch<AgeProgress>(API_CLIENT_ROUTES.ageProgress.path);
 }
 
 export async function getJobs() {

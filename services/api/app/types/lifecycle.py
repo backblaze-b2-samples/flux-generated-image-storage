@@ -42,6 +42,19 @@ class AgeFailure(ResponseModel):
     error: str
 
 
+class AgeProgress(ResponseModel):
+    """The latest age run in this API process, readable while it runs."""
+
+    running: bool = False
+    dry_run: bool = True
+    due: int = Field(default=0, description="Images due to move, counted per user as reached.")
+    moved: int = 0
+    failed: int = 0
+    current_user: str | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+
+
 class AgeJobResult(ResponseModel):
     as_of: datetime
     cutoff: datetime

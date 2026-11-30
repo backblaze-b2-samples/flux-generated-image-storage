@@ -5,7 +5,7 @@
 Find any generated image by user, tier, prompt or id, and see its full manifest entry, wherever the image sits now.
 
 ## Used By
-- UI: `/` (`ImageLibrary`), `/image?user=&id=` (`ImageDetail`)
+- UI: `/` (`ImageLibrary`; `/?user=<name>` opens it filtered to that user), `/image?user=&id=` (`ImageDetail`)
 - API: `GET /images?user=&tier=recent|archive|all&q=`, `GET /users/{user}/images/{image_id}`, `DELETE /users/{user}/images/{image_id}`
 - CLI: `flux_store.py lookup <user> <image_id>`
 
@@ -30,7 +30,7 @@ Find any generated image by user, tier, prompt or id, and see its full manifest 
 - Delete removes the manifest line first, then every stored version of the PNG and sidecar
 
 ## Edge Cases
-- Unknown image id -> 404 and a "not found" state
+- Unknown image id (deleted, or its user erased) -> 404 and a "not found" state with "Back to the Library" and "Generate images" instead of Retry, which only shows for errors that can pass
 - Invalid user filter -> 400
 - Edit is not offered: an image's prompt, seed, model and revision are its provenance. "Use these settings" opens `/generate` pre-filled to make a new image
 

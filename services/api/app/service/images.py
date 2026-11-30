@@ -21,6 +21,7 @@ from app.repo.image_encode import encode_png
 from app.repo.manifest_store import ManifestStore
 from app.repo.output_store import OutputStore
 from app.service.errors import InvalidRequestError, NotFoundError
+from app.types.formatting import humanize_bytes
 from app.types.generation import (
     GeneratedBatch,
     GenerationSpec,
@@ -124,8 +125,6 @@ class ImageService:
         started = time.monotonic()
         batch = self.generator.generate(spec, on_step, on_stage)
         per_image = round((time.monotonic() - started) / max(1, len(batch.images)), 3)
-        if on_stage:
-            on_stage("saving", f"Writing {len(batch.images)} PNGs and the manifest to B2")
         created_at = self.clock()
         items: list[tuple[ImageRecord, bytes]] = []
         for index, image in enumerate(batch.images):
@@ -145,22 +144,33 @@ class ImageService:
                 created_at=created_at, generation_seconds=per_image,
             )
             items.append((record, data))
-        self._persist(prepared.user, items)
+        self._persist(prepared.user, items, on_stage)
         logger.info("Images stored: user=%s count=%d", prepared.user, len(items))
         return [record for record, _ in items]
 
-    def _persist(self, user: str, items: list[tuple[ImageRecord, bytes]]) -> None:
+    def _persist(
+        self, user: str, items: list[tuple[ImageRecord, bytes]],
+        on_stage: StageCallback | None = None,
+    ) -> None:
+        """Upload each PNG and sidecar, then the manifest: one reported unit per put."""
+        report = on_stage or (lambda *_args, **_kwargs: None)
+        total = 2 * len(items) + 1
         written: list[str] = []
         try:
-            for record, data in items:
+            for index, (record, data) in enumerate(items):
+                which = f"Uploading image {index + 1} of {len(items)} to B2"
                 metadata = object_metadata(record)
                 sidecar = json.dumps(
                     record.model_dump(mode="json", exclude=SIDECAR_EXCLUDE), indent=2
                 ).encode("utf-8")
+                report("saving", f"{which}: PNG ({humanize_bytes(len(data))})", 2 * index, total)
                 self.store.put(record.output_key, data, "image/png", metadata)
                 written.append(record.output_key)
+                report("saving", f"{which}: metadata sidecar", 2 * index + 1, total)
                 self.store.put(record.metadata_key, sidecar, "application/json", metadata)
                 written.append(record.metadata_key)
+            report("saving", "Writing the manifest line" + ("" if len(items) == 1 else "s"),
+                   total - 1, total)
             self.manifests.append_many(user, [record for record, _ in items])
         except Exception:
             for key in written:

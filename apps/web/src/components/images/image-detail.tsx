@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Archive, ImageIcon, RotateCcw, Trash2 } from "lucide-react";
+import { Archive, ImageIcon, ImagePlus, RotateCcw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import type { ImageRecord } from "@flux-generated-image-storage/shared";
@@ -25,7 +25,13 @@ import {
 } from "@/components/ui/alert-dialog";
 import { LinkDialog } from "@/components/images/link-dialog";
 import { activeModel } from "@/lib/generation";
-import { archiveHrefForImage, generateHrefFromImage, resolutionName } from "@/lib/image-links";
+import {
+  archiveHrefForImage,
+  generateHrefFromImage,
+  imageLoadFailure,
+  libraryHref,
+  resolutionName,
+} from "@/lib/image-links";
 import { formatDate, humanizeBytes } from "@/lib/utils";
 import { useDeleteImage, useImage, useImageLink, useModels } from "@/lib/queries";
 
@@ -44,12 +50,33 @@ export function ImageDetail({ user, imageId }: { user?: string; imageId?: string
   }
   if (image.isLoading) return <Skeleton className="h-[480px] w-full" />;
   if (image.isError || !image.data) {
+    const failure = imageLoadFailure(image.error);
     return (
-      <ErrorState
-        error={image.error}
-        title={image.error?.isNotFound ? "Image not found" : "Couldn't load the image"}
-        onRetry={() => image.refetch()}
-      />
+      <div>
+        <ErrorState
+          error={image.error}
+          title={failure.title}
+          description={
+            failure.retry
+              ? undefined
+              : `No image ${imageId} for user ${user}: it was deleted, or its user was erased.`
+          }
+          onRetry={failure.retry ? () => image.refetch() : undefined}
+        />
+        {!failure.retry && (
+          <div className="-mt-6 flex flex-wrap justify-center gap-2 pb-12">
+            <Button asChild size="sm">
+              <Link href={libraryHref()}>Back to the Library</Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/generate">
+                <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+                Generate images
+              </Link>
+            </Button>
+          </div>
+        )}
+      </div>
     );
   }
   return <Detail record={image.data} />;
@@ -64,7 +91,7 @@ function Detail({ record }: { record: ImageRecord }) {
 
   const onDelete = () =>
     remove.mutate(
-      { user: record.user, imageId: record.image_id },
+      record,
       {
         onSuccess: () => {
           toast.success("Image deleted", {

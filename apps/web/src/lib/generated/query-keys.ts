@@ -22,6 +22,7 @@
  */
 export const qk = {
   all: ["b2"] as const,
+  ageProgress: () => [...qk.all, "age", "progress"] as const,
   eraseAudit: (user?: string) => [...qk.all, "audit", "erase", user] as const,
   files: (prefix?: string, limit?: number) => [...qk.all, "files", prefix ?? "", limit ?? 100] as const,
   detail: (key: string) => [...qk.all, "detail", key] as const,

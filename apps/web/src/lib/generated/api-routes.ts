@@ -25,6 +25,7 @@ export const API_CLIENT_ROUTES = {
   fileByKeyDelete: { method: "delete", path: "/files-by-key" },
   legacyFileDelete: { method: "delete", path: "/files/{key}" },
   deleteImage: { method: "delete", path: "/users/{user}/images/{image_id}" },
+  ageProgress: { method: "get", path: "/age/progress" },
   eraseAudit: { method: "get", path: "/audit/erase" },
   files: { method: "get", path: "/files" },
   fileByKeyDetail: { method: "get", path: "/files-by-key/detail" },

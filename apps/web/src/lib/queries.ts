@@ -15,6 +15,7 @@ import {
   deleteImage,
   eraseUser,
   generateImages,
+  getAgeProgress,
   getDownloadUrl,
   getFileDetail,
   getFiles,
@@ -33,6 +34,7 @@ import {
 import type {
   AgeJobRequest,
   AgeJobResult,
+  AgeProgress,
   EraseAuditRecord,
   EraseResult,
   FileMetadata,
@@ -244,6 +246,54 @@ export function invalidateImageViews(qc: QueryClient) {
   qc.invalidateQueries({ queryKey: qk.stats() });
 }
 
+/**
+ * The /users counts are recomputed from every manifest, which takes seconds
+ * with many users, so a lifecycle result is applied to the cached list first:
+ * the counts agree with the result the moment it shows, and the invalidation
+ * that follows replaces them with the server's numbers.
+ */
+function updateUsers(qc: QueryClient, update: (users: UserSummary[]) => UserSummary[]) {
+  qc.setQueryData<UserSummary[]>(qk.users(), (users) => (users ? update(users) : users));
+}
+
+/** A real age run's moves, each from its user's recent count to the archive count. */
+export function applyAgeResultToUsers(qc: QueryClient, result: AgeJobResult) {
+  if (result.dry_run) return;
+  const moved = new Map<string, number>();
+  for (const m of result.moves) moved.set(m.user, (moved.get(m.user) ?? 0) + 1);
+  updateUsers(qc, (users) =>
+    users.map((u) => {
+      const n = Math.min(moved.get(u.user) ?? 0, u.recent_count);
+      return n ? { ...u, recent_count: u.recent_count - n, archive_count: u.archive_count + n } : u;
+    }),
+  );
+}
+
+/** A completed erase removes the user's manifest, so the user leaves the list. */
+export function applyEraseToUsers(qc: QueryClient, user: string) {
+  updateUsers(qc, (users) => users.filter((u) => u.user !== user));
+}
+
+/** One deleted image, off its user's totals and its tier's count. */
+export function applyImageDeleteToUsers(
+  qc: QueryClient,
+  record: Pick<ImageRecord, "user" | "tier" | "size_bytes">,
+) {
+  const tierKey = record.tier === "archive" ? "archive_count" : "recent_count";
+  updateUsers(qc, (users) =>
+    users.map((u) =>
+      u.user === record.user
+        ? {
+            ...u,
+            image_count: Math.max(0, u.image_count - 1),
+            [tierKey]: Math.max(0, u[tierKey] - 1),
+            bytes_stored: Math.max(0, u.bytes_stored - record.size_bytes),
+          }
+        : u,
+    ),
+  );
+}
+
 // --- Jobs --------------------------------------------------------------------
 
 export function useJobs() {
@@ -286,9 +336,12 @@ export function useGenerateImages() {
 
 export function useDeleteImage() {
   const qc = useQueryClient();
-  return useMutation<unknown, ApiError, { user: string; imageId: string }>({
-    mutationFn: ({ user, imageId }) => deleteImage(user, imageId),
-    onSuccess: () => invalidateImageViews(qc),
+  return useMutation<unknown, ApiError, ImageRecord>({
+    mutationFn: (record) => deleteImage(record.user, record.image_id),
+    onSuccess: (_result, record) => {
+      applyImageDeleteToUsers(qc, record);
+      invalidateImageViews(qc);
+    },
   });
 }
 
@@ -309,8 +362,21 @@ export function useAgeJob() {
   return useMutation<AgeJobResult, ApiError, AgeJobRequest>({
     mutationFn: runAgeJob,
     onSuccess: (result) => {
-      if (!result.dry_run) invalidateImageViews(qc);
+      if (result.dry_run) return;
+      applyAgeResultToUsers(qc, result);
+      invalidateImageViews(qc);
     },
+  });
+}
+
+/** Poll the running age job's counts; only while a real (non-dry) run is pending. */
+export function useAgeProgress(enabled: boolean) {
+  return useQuery<AgeProgress, ApiError>({
+    queryKey: qk.ageProgress(),
+    queryFn: getAgeProgress,
+    enabled,
+    refetchInterval: enabled ? JOB_POLL_MS : false,
+    gcTime: 0,
   });
 }
 
@@ -325,8 +391,9 @@ export function useEraseUser() {
   const qc = useQueryClient();
   return useMutation<EraseResult, ApiError, { user: string; dryRun: boolean }>({
     mutationFn: ({ user, dryRun }) => eraseUser(user, dryRun),
-    onSettled: (_result, _error, { dryRun }) => {
+    onSettled: (result, _error, { dryRun }) => {
       if (dryRun) return;
+      if (result?.status === "completed") applyEraseToUsers(qc, result.user);
       invalidateImageViews(qc);
       qc.invalidateQueries({ queryKey: [...qk.all, "audit"] });
     },

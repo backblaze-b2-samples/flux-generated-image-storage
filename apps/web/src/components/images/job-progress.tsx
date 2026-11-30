@@ -2,14 +2,23 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, ExternalLink, Loader2, XCircle } from "lucide-react";
+import { CheckCircle2, ExternalLink, Images, Loader2, XCircle } from "lucide-react";
 
 import type { GenerationJob } from "@flux-generated-image-storage/shared";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
-import { findActiveJob, isJobActive, jobStageText } from "@/lib/generation";
-import { imageHref } from "@/lib/image-links";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  formatElapsed,
+  isJobActive,
+  jobPercent,
+  jobStageText,
+  jobToShow,
+  progressUnitKey,
+} from "@/lib/generation";
+import { imageHref, libraryHref } from "@/lib/image-links";
 import { formatDate } from "@/lib/utils";
 import { useJob, useJobs } from "@/lib/queries";
 
@@ -18,8 +27,9 @@ import { useJob, useJobs } from "@/lib/queries";
  * run one at a time on the GPU, so queued jobs wait.
  *
  * The current job is, in order: a row the user clicked, the job this page just
- * queued (`jobId`), or the newest active job from the API's job list, which is
- * what re-attaches the card after a reload. `onSucceeded` fires once when the
+ * queued (`jobId`), or the newest active job from the API's job list (which is
+ * what re-attaches the card after a reload), else the newest finished job, so
+ * a result made before navigating away is still shown on return. `onSucceeded` fires once when the
  * followed job is seen going from active to succeeded.
  */
 export function JobProgress({
@@ -39,8 +49,8 @@ export function JobProgress({
     setQueuedId(jobId);
     setSelected(undefined);
   }
-  const active = findActiveJob(jobs);
-  if (!jobId && active && active.job_id !== adopted) setAdopted(active.job_id);
+  const latest = jobToShow(jobs);
+  if (!jobId && latest && latest.job_id !== adopted) setAdopted(latest.job_id);
 
   const { data: job } = useJob(selected ?? jobId ?? adopted);
 
@@ -116,7 +126,9 @@ export function JobProgress({
 
 function JobCard({ job }: { job: GenerationJob }) {
   const text = jobStageText(job);
-  const pct = job.total_steps > 0 ? Math.round((job.step / job.total_steps) * 100) : 0;
+  const now = useNow(job.status === "running");
+  const pct = jobPercent(job, useUnitElapsed(job, now)) ?? 0;
+  const elapsed = job.status === "running" ? formatElapsed(job.started_at, now) : null;
   return (
     <>
       <div className="flex items-center gap-2">
@@ -128,6 +140,11 @@ function JobCard({ job }: { job: GenerationJob }) {
           <XCircle className="h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
         )}
         <span className="font-medium">{text.label}</span>
+        {elapsed && (
+          <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
+            {elapsed} elapsed
+          </span>
+        )}
       </div>
       <p className="line-clamp-2 text-xs text-muted-foreground">
         <span className="font-mono">{job.user}</span> · {job.prompt}
@@ -152,20 +169,20 @@ function JobCard({ job }: { job: GenerationJob }) {
             Delivery links (expire {formatDate(job.links[0].expires_at)}):
           </p>
           <div className="grid grid-cols-2 gap-2">
-            {job.links.map((link) => (
+            {job.links.map((link, index) => (
               <div key={link.image_id} className="space-y-1">
-                <Link href={imageHref(job.user, link.image_id)} className="block">
-                  {/* eslint-disable-next-line @next/next/no-img-element -- presigned B2 URL */}
-                  <img
-                    src={link.url}
-                    alt={`Generated image ${link.image_id}`}
-                    className="aspect-square w-full rounded-md border border-border object-cover"
-                  />
+                <Link
+                  href={imageHref(job.user, link.image_id)}
+                  aria-label={`Open image ${index + 1} of ${job.links.length} (${link.image_id})`}
+                  className="block"
+                >
+                  <JobThumbnail job={job} url={link.url} />
                 </Link>
                 <a
                   href={link.url}
                   target="_blank"
                   rel="noreferrer"
+                  aria-label={`Open the delivery link for image ${index + 1} in a new tab`}
                   className="flex items-center gap-1 text-xs text-muted-foreground hover:underline"
                 >
                   <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -176,6 +193,62 @@ function JobCard({ job }: { job: GenerationJob }) {
           </div>
         </div>
       )}
+      {job.status === "succeeded" && (
+        <Button asChild variant="outline" size="sm">
+          <Link href={libraryHref(job.user)}>
+            <Images className="h-3.5 w-3.5" aria-hidden="true" />
+            View in Library
+          </Link>
+        </Button>
+      )}
     </>
   );
+}
+
+/**
+ * A result preview: the full PNG through its presigned link, which takes a
+ * while to arrive, so a skeleton holds the image's own shape until it loads.
+ */
+function JobThumbnail({ job, url }: { job: GenerationJob; url: string }) {
+  const [loaded, setLoaded] = useState(false);
+  const ratio = job.width > 0 && job.height > 0 ? `${job.width} / ${job.height}` : "1 / 1";
+  return (
+    <div className="relative overflow-hidden rounded-md border border-border" style={{ aspectRatio: ratio }}>
+      {!loaded && (
+        <Skeleton className="absolute inset-0 flex items-center justify-center rounded-none">
+          <span className="text-xs text-muted-foreground">Loading preview…</span>
+        </Skeleton>
+      )}
+      {/* eslint-disable-next-line @next/next/no-img-element -- presigned B2 URL */}
+      <img
+        src={url}
+        alt=""
+        onLoad={() => setLoaded(true)}
+        className={`h-full w-full object-contain transition-opacity ${loaded ? "opacity-100" : "opacity-0"}`}
+      />
+    </div>
+  );
+}
+
+/** The current time, ticking each second while `running`. */
+function useNow(running: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [running]);
+  return now;
+}
+
+/**
+ * How long this page has seen the job on its current unit of work, which lets
+ * the bar creep inside a long unit (a multi-GB move, a slow denoising step).
+ * It restarts when the unit changes, and from zero after a reload.
+ */
+function useUnitElapsed(job: GenerationJob, now: number): number {
+  const key = `${job.job_id}|${progressUnitKey(job)}`;
+  const [unit, setUnit] = useState({ key, since: now });
+  if (unit.key !== key) setUnit({ key, since: now });
+  return unit.key === key ? now - unit.since : 0;
 }

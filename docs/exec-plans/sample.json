@@ -54,5 +54,11 @@
   ],
   "attribution_token": "b2ai-flux-generation-output-lifecycle",
   "repo": { "org": "backblaze-b2-samples", "name": "flux-generated-image-storage" },
-  "screenshots": []
+  "screenshots": [
+    {"path": "docs/images/library.png", "alt": "Library grid of FLUX-generated images with tier, user and seed on each card", "caption": "**Library**: every generated image across users, filterable by user and tier, with its seed, size and recent or archive badge."},
+    {"path": "docs/images/image-detail.png", "alt": "Image detail page showing a generated cabin painting next to its manifest entry", "caption": "**Image**: one output opened from the Library, with its full manifest entry (key, SHA-256, seed, model revision) and actions for links, archiving and delete."},
+    {"path": "docs/images/generate.png", "alt": "Generate page with prompt, settings and a finished job with delivery links", "caption": "**Generate**: prompt and FLUX.1 [schnell] settings on the left, the current job with its short-lived delivery links and recent jobs on the right."},
+    {"path": "docs/images/archive.png", "alt": "Archive page showing a dry-run age job with proposed moves", "caption": "**Archive**: a dry-run age job previewing which recent outputs would move to the archive prefix and their new keys."},
+    {"path": "docs/images/users.png", "alt": "Users page with per-user storage counts, the erase form and the erase audit log", "caption": "**Users**: per-user image counts and bytes by tier, the erase form, and the audit log of completed erases."}
+  ]
 }
