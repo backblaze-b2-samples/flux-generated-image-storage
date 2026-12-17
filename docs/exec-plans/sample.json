@@ -1,0 +1,64 @@
+{
+  "$schema": "../../scripts/gen/sample.schema.json",
+  "schema_version": 1,
+  "name": "FLUX Generated Image Storage",
+  "slug": "flux-generated-image-storage",
+  "package_scope": "@flux-generated-image-storage",
+  "purpose": "Generate images with FLUX.1 [schnell] on your own GPU and keep every output in Backblaze B2, served by short-lived links, archived by age, findable through a per-user manifest and erasable per user with an audit record.",
+  "tagline": "Generated images that stay findable as they age, and disappear completely when a user asks.",
+  "primary_entity": { "schema": "ImageRecord", "singular": "image", "plural": "images" },
+  "features": [
+    { "title": "Image Generation", "route": "/generate", "doc": "docs/features/image-generation.md", "summary": "FLUX.1 [schnell] batches on one GPU, stored with prompt metadata", "workflow_heading": "Generate Images" },
+    { "title": "Image Library", "route": "/", "doc": "docs/features/image-library.md", "summary": "browse outputs by user and tier with their manifest entries", "workflow_heading": "Find an Image" },
+    { "title": "Per-User Manifest", "route": null, "doc": "docs/features/manifest.md", "summary": "one JSONL per user that resolves every output in either tier" },
+    { "title": "Archive Age Job", "route": "/archive", "doc": "docs/features/archive-age-job.md", "summary": "move older outputs to the archive prefix, dry run first", "workflow_heading": "Archive Older Outputs" },
+    { "title": "Delivery Links", "route": null, "doc": "docs/features/delivery-links.md", "summary": "short-lived presigned links for recent or archived outputs" },
+    { "title": "User Erase", "route": "/users", "doc": "docs/features/user-erase.md", "summary": "delete every version of a user's outputs and manifest, with an audit record", "workflow_heading": "Erase a User" },
+    { "title": "Bucket Explorer", "route": "/files", "doc": "docs/features/file-browser.md", "summary": "browse, preview and download every object in the bucket", "workflow_heading": "Browse the Bucket" },
+    { "title": "Metadata Extraction", "route": null, "doc": "docs/features/metadata-extraction.md", "summary": "image dimensions, PNG text, EXIF, PDF info, checksums in the explorer" },
+    { "title": "Settings", "route": "/settings", "doc": "docs/features/settings.md", "summary": "theme, default user and default link lifetime", "workflow_heading": "Change Preferences" }
+  ],
+  "b2_surface": [
+    { "operation": "put_object", "why": "store an image, its prompt sidecar, the rewritten user manifest and erase audit records" },
+    { "operation": "get_object", "why": "read a user manifest, a sidecar or an audit record" },
+    { "operation": "head_object", "why": "verify an archive copy before removing the recent copy, and the /health probe" },
+    { "operation": "copy_object", "why": "move an output from outputs/recent/ to outputs/archive/ keeping its metadata" },
+    { "operation": "delete_object", "why": "remove a moved recent copy, delete one image, prune superseded manifest versions" },
+    { "operation": "delete_objects", "why": "erase every version and delete marker of a user's outputs and manifest" },
+    { "operation": "list_objects_v2", "why": "list user manifests and audit records, and back the full-bucket explorer" },
+    { "operation": "list_object_versions", "why": "find every stored version before an erase and prove none remain after" },
+    { "operation": "presigned GET", "why": "short-lived delivery links and explorer downloads without a public bucket" }
+  ],
+  "b2_key_prefix": "flux/",
+  "stack": {
+    "web": "Next.js 16, React 19, Tailwind v4, shadcn/ui, TanStack Query",
+    "api": "FastAPI, Python 3.12+, boto3, Pydantic v2, Diffusers, PyTorch",
+    "storage": "Backblaze B2 (S3-compatible API)",
+    "package_manager": "pnpm workspaces"
+  },
+  "deployment_targets": [],
+  "env_vars": [
+    { "name": "B2_APPLICATION_KEY_ID", "required": true, "secret": true, "note": "B2 application key ID (**keyID** in the B2 console)" },
+    { "name": "B2_APPLICATION_KEY", "required": true, "secret": true, "note": "B2 application key (**applicationKey**), shown once at creation" },
+    { "name": "B2_BUCKET_NAME", "required": true, "secret": false, "note": "bucket unique name (**Bucket Unique Name** in the B2 console)" },
+    { "name": "B2_REGION", "required": true, "secret": false, "note": "the region inside the bucket's **Endpoint** (`s3.<region>.backblazeb2.com`); the S3 endpoint is derived from it" },
+    { "name": "B2_PUBLIC_URL_BASE", "required": false, "secret": false, "note": "public object base URL, only when the bucket is public; delivery links never need it" },
+    { "name": "HF_TOKEN", "required": true, "secret": true, "note": "Hugging Face token; accept the FLUX.1 [schnell] terms on its model page first (automatic approval)" },
+    { "name": "HF_HOME", "required": false, "secret": false, "note": "local cache directory for model weights" },
+    { "name": "FLUX_DEVICE", "required": false, "secret": false, "note": "`auto` (CUDA, then MPS, then CPU), `cuda`, `mps` or `cpu`" },
+    { "name": "FLUX_QUANT", "required": false, "secret": false, "note": "`auto` (bf16 on CUDA, GGUF Q8_0 transformer on MPS), `bf16` or `gguf-q8`" },
+    { "name": "FLUX_CPU_OFFLOAD", "required": false, "secret": false, "note": "`auto` (on for CUDA below 40 GB VRAM), `on` or `off`" },
+    { "name": "ARCHIVE_AFTER_DAYS", "required": false, "secret": false, "note": "age in days after which the age job archives an output (default 30)" },
+    { "name": "PRESIGN_TTL_SECONDS", "required": false, "secret": false, "note": "default delivery link lifetime (default 900, allowed 60 to 3600)" },
+    { "name": "NEXT_PUBLIC_API_URL", "required": false, "secret": false, "note": "API origin when the web app runs on a different host; Next.js inlines it at build time" }
+  ],
+  "attribution_token": "b2ai-flux-generation-output-lifecycle",
+  "repo": { "org": "backblaze-b2-samples", "name": "flux-generated-image-storage" },
+  "screenshots": [
+    {"path": "docs/images/library.png", "alt": "Library grid of FLUX-generated images with tier, user and seed on each card", "caption": "**Library**: every generated image across users, filterable by user and tier, with its seed, size and recent or archive badge."},
+    {"path": "docs/images/image-detail.png", "alt": "Image detail page showing a generated cabin painting next to its manifest entry", "caption": "**Image**: one output opened from the Library, with its full manifest entry (key, SHA-256, seed, model revision) and actions for links, archiving and delete."},
+    {"path": "docs/images/generate.png", "alt": "Generate page with prompt, settings and a finished job with delivery links", "caption": "**Generate**: prompt and FLUX.1 [schnell] settings on the left, the current job with its short-lived delivery links and recent jobs on the right."},
+    {"path": "docs/images/archive.png", "alt": "Archive page showing a dry-run age job with proposed moves", "caption": "**Archive**: a dry-run age job previewing which recent outputs would move to the archive prefix and their new keys."},
+    {"path": "docs/images/users.png", "alt": "Users page with per-user storage counts, the erase form and the erase audit log", "caption": "**Users**: per-user image counts and bytes by tier, the erase form, and the audit log of completed erases."}
+  ]
+}
