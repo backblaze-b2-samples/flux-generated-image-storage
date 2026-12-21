@@ -89,6 +89,28 @@ def test_line_removed_mid_move_drops_the_archive_copies_and_is_not_counted():
     assert s3.versions_under("flux/outputs/archive/alice/") == []
 
 
+def test_copy_timeout_is_reported_and_other_images_still_move():
+    from botocore.exceptions import ReadTimeoutError
+
+    services, s3, _, clock = make_services()
+    first, second = generate(services, "alice", 2)
+    original = s3.copy
+
+    def copy(**kwargs):
+        if first.image_id in kwargs["CopySource"]["Key"]:
+            raise ReadTimeoutError(endpoint_url="https://s3.example.backblazeb2.com")
+        original(**kwargs)
+
+    s3.copy = copy
+    result = services.aging.age(as_of=clock.now + LATER, dry_run=False)
+    assert [f.image_id for f in result.failures] == [first.image_id]
+    assert "timeout" in result.failures[0].error.lower()
+    assert [m.image_id for m in result.moves] == [second.image_id]
+    assert services.images.get("alice", first.image_id).tier == "recent"
+    assert services.images.get("alice", second.image_id).tier == "archive"
+    assert s3.body(first.output_key).startswith(b"\x89PNG")
+
+
 def test_one_failed_move_is_reported_and_the_rest_still_move():
     services, _s3, _, clock = make_services()
     first, second = generate(services, "alice", 2)

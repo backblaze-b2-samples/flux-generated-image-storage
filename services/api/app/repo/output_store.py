@@ -125,7 +125,7 @@ class OutputStore:
                 ExtraArgs={"MetadataDirective": "COPY"},
                 Config=_SINGLE_PART_COPY,
             )
-        except ClientError as e:
+        except (ClientError, BotoCoreError) as e:
             raise RuntimeError(f"B2 copy failed '{src_key}' -> '{dst_key}': {e}") from e
         _invalidate_list_cache()
 
