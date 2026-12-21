@@ -3,6 +3,7 @@
 import json
 
 import pytest
+from botocore.exceptions import ReadTimeoutError
 
 from app.repo.image_encode import read_png_text
 from app.service.errors import InvalidRequestError, NotFoundError
@@ -60,11 +61,52 @@ def test_failed_generation_leaves_no_object_and_no_manifest():
 
 def test_failed_upload_cleans_up_every_written_version():
     services, s3, _, _ = make_services()
-    s3.fail_put_for.add(".jsonl")
+    s3.fail_put_for.add(".json")
     job = services.submit_generation(GenerateImagesRequest(user="alice", prompt="x"))
     services.jobs.wait_idle(10)
     assert services.jobs.get(job.job_id).status == "failed"
     assert s3.versions == []
+
+
+def test_lost_manifest_put_response_preserves_committed_batch():
+    services, s3, _, _ = make_services()
+    put_object = s3.put_object
+
+    def commit_then_lose_response(**kwargs):
+        put_object(**kwargs)
+        if kwargs["Key"].endswith(".jsonl"):
+            raise ReadTimeoutError(endpoint_url="https://s3.example.backblazeb2.com")
+
+    s3.put_object = commit_then_lose_response
+    job = services.submit_generation(
+        GenerateImagesRequest(user="alice", prompt="x", num_images=2)
+    )
+    services.jobs.wait_idle(10)
+
+    assert services.jobs.get(job.job_id).status == "failed"
+    records = services.images.manifests.read("alice")
+    assert len(records) == 2
+    for record in records:
+        assert s3.body(record.output_key).startswith(b"\x89PNG\r\n\x1a\n")
+        assert json.loads(s3.body(record.metadata_key))["image_id"] == record.image_id
+
+
+def test_failed_manifest_put_preserves_outputs_until_age_reconciles():
+    services, s3, _, clock = make_services()
+    s3.fail_put_for.add(".jsonl")
+    job = services.submit_generation(GenerateImagesRequest(user="alice", prompt="x"))
+    services.jobs.wait_idle(10)
+
+    assert services.jobs.get(job.job_id).status == "failed"
+    assert services.images.manifests.read("alice") == []
+    output_keys = s3.live_keys("flux/outputs/recent/alice/")
+    assert len(output_keys) == 4
+    assert services.aging.age(dry_run=False).orphans_removed == 0
+
+    clock.advance(minutes=11)
+    assert services.aging.age(dry_run=False).orphans_removed == 4
+    assert s3.live_keys("flux/outputs/recent/alice/") == []
+    assert s3.versions_under("flux/outputs/recent/alice/") == []
 
 
 def test_generation_keeps_objects_when_manifest_pruning_fails():

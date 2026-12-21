@@ -1,9 +1,9 @@
 """Generate, look up and delete images; every stored image has a manifest line.
 
 Write order for a batch: generate every image first, then per image the PNG and
-its prompt sidecar, and the manifest lines last, in one rewrite. If any step
-fails, the objects already written are removed (every version), so a failed
-generation leaves no object and no manifest line.
+its prompt sidecar, and the manifest lines last, in one rewrite. Upload failures
+clean up confirmed output writes. Once a manifest PUT is attempted, an error may
+mean its response was lost; keep the outputs for reconciliation.
 """
 
 import hashlib
@@ -171,7 +171,6 @@ class ImageService:
                 written.append(record.metadata_key)
             report("saving", "Writing the manifest line" + ("" if len(items) == 1 else "s"),
                    total - 1, total)
-            self.manifests.append_many(user, [record for record, _ in items])
         except Exception:
             for key in written:
                 try:
@@ -179,6 +178,24 @@ class ImageService:
                 except RuntimeError:
                     logger.error("Cleanup failed for %s", key, exc_info=True)
             raise
+
+        # An append exception cannot prove the PUT failed: the server may have
+        # committed it and lost its response. Never delete bytes a manifest may name.
+        with self.manifests.locked(user):
+            try:
+                self.manifests.append_many(user, [record for record, _ in items])
+            except Exception:
+                image_ids = {record.image_id for record, _ in items}
+                try:
+                    found = {record.image_id for record in self.manifests.read(user)}
+                except Exception:
+                    logger.error("Manifest outcome unknown for %s; outputs retained", user,
+                                 exc_info=True)
+                else:
+                    logger.error("Manifest append failed for %s; %d/%d image IDs visible; "
+                                 "outputs retained for age reconciliation", user,
+                                 len(image_ids & found), len(image_ids))
+                raise
 
     def get(self, user: str, image_id: str) -> ImageRecord:
         check_user(user)
