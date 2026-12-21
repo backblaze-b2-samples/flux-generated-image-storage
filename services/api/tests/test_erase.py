@@ -73,6 +73,19 @@ def test_erase_refused_while_a_job_targets_the_user():
     assert services.erase.erase("alice", dry_run=False).status == "completed"
 
 
+def test_erase_clears_failed_job_prompt_too():
+    services, _, _, _ = make_services(FakeGenerator(fail=True))
+    job = services.submit_generation(GenerateImagesRequest(user="alice", prompt="private failure"))
+    services.jobs.wait_idle(10)
+    assert services.jobs.get(job.job_id).status == "failed"
+
+    result = services.erase.erase("alice", dry_run=False)
+    assert result.remaining_versions == 0 and result.version_count == 0
+    assert services.jobs.get(job.job_id) is None
+    assert services.jobs.list() == []
+    assert services.jobs.failed == 1
+
+
 def test_generation_refused_while_erasing():
     services, _, _, _ = make_services()
     services.erase._erasing.add("alice")
@@ -159,7 +172,7 @@ def test_submit_racing_an_erase_is_refused_and_leaves_nothing_behind():
 
     assert result.status == "completed"
     assert len(outcome) == 1 and isinstance(outcome[0], ConflictError)
-    assert services.jobs.list()[0].prompt != "late"
+    assert services.jobs.list() == []
     assert s3.versions_under("flux/outputs/recent/alice/") == []
     assert s3.versions_under("flux/manifests/alice.jsonl") == []
 

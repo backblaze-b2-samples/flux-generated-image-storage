@@ -35,6 +35,29 @@ async def test_generate_poll_and_fetch(client, fake):
     assert (await client.get("/jobs/nope")).status_code == 404
 
 
+async def test_erase_removes_completed_job_history_from_both_routes(client, fake):
+    services, _, _ = fake
+    alice = await client.post("/images", json={"user": "alice", "prompt": "private teapot"})
+    bob = await client.post("/images", json={"user": "bob", "prompt": "public cup"})
+    assert alice.status_code == bob.status_code == 202
+    alice_id, bob_id = alice.json()["job_id"], bob.json()["job_id"]
+    services.jobs.wait_idle(10)
+    assert (await client.get(f"/jobs/{alice_id}")).json()["prompt"] == "private teapot"
+
+    dry = await client.post("/users/alice/erase", json={})
+    assert dry.status_code == 200 and dry.json()["status"] == "planned"
+    assert (await client.get(f"/jobs/{alice_id}")).status_code == 200
+
+    erased = await client.post("/users/alice/erase", json={"dry_run": False})
+    assert erased.status_code == 200 and erased.json()["remaining_versions"] == 0
+    jobs = (await client.get("/jobs")).json()
+    assert [job["job_id"] for job in jobs] == [bob_id]
+    assert "private teapot" not in str(jobs)
+    assert (await client.get(f"/jobs/{alice_id}")).status_code == 404
+    assert (await client.get(f"/jobs/{bob_id}")).json()["prompt"] == "public cup"
+    assert services.jobs.succeeded == 2
+
+
 async def test_validation_errors(client, fake):
     assert (await client.post("/images", json={"user": "Bad User", "prompt": "x"})).status_code == 422
     assert (await client.post("/images", json={"prompt": "x", "num_images": 5})).status_code == 422

@@ -71,6 +71,13 @@ class JobQueue:
         with self._lock:
             return {j.user for j in self._jobs.values() if j.status in ("queued", "running")}
 
+    def clear_completed(self, user: str) -> None:
+        """Remove a user's finished jobs after their coordinated erase succeeds."""
+        with self._lock:
+            for job_id, job in list(self._jobs.items()):
+                if job.user == user and job.status in ("succeeded", "failed"):
+                    del self._jobs[job_id]
+
     def wait_idle(self, timeout: float | None = None) -> None:
         """Block until every queued job has finished (tests and the CLI)."""
         if timeout is None:
