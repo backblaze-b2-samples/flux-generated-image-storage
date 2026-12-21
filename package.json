@@ -7,7 +7,7 @@
     "predev": "node scripts/doctor.mjs",
     "dev": "sh scripts/dev.sh",
     "dev:web": "pnpm --filter @flux-generated-image-storage/web dev",
-    "dev:api": "cd services/api && .venv/bin/uvicorn main:app --reload --port ${API_PORT:-8000}",
+    "dev:api": "cd services/api && .venv/bin/uvicorn main:app --reload --no-proxy-headers --port ${API_PORT:-8000}",
     "build": "pnpm --filter @flux-generated-image-storage/web build",
     "typecheck": "pnpm --filter @flux-generated-image-storage/web typecheck",
     "contract:export": "services/api/.venv/bin/python services/api/scripts/export_openapi.py",
