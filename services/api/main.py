@@ -141,7 +141,7 @@ app = FastAPI(
 
 # --- Middleware ordering matters for CORS-on-errors ---
 # Starlette wraps middleware so the LAST one registered is the OUTERMOST. We
-# need CORSMiddleware to be outermost (closest to the client) so that EVERY
+# need CORSMiddleware outside the timing handler so that every
 # response (including the 500 produced by the timing middleware's catch-all
 # for an uncaught exception) flows back out through CORS and gets an
 # `Access-Control-Allow-Origin` header.
@@ -150,7 +150,7 @@ app = FastAPI(
 # 500 would be generated outside CORS and ship without that header; the browser
 # would block it and the frontend would only see an opaque "network error",
 # masking the real server bug. So: register the inner middleware FIRST, CORS
-# LAST. Do not reorder these two without re-reading this comment.
+# after timing. Keep the security-header middleware outside CORS.
 
 # Rate limiting (innermost). Registered first so it sits inside timing: a 429
 # is a normal response that timing records and CORS still wraps with headers.
@@ -160,7 +160,7 @@ app.add_middleware(BaseHTTPMiddleware, dispatch=ratelimit.rate_limit_middleware)
 # that turns uncaught exceptions into a typed 500: see metrics.timing_middleware.
 app.add_middleware(BaseHTTPMiddleware, dispatch=metrics.timing_middleware)
 
-# CORS (outermost): wraps every response, including error responses.
+# CORS wraps timing, including its error responses.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
@@ -175,6 +175,9 @@ app.add_middleware(
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
 )
+
+# Headers also cover preflight responses that CORS handles directly.
+app.add_middleware(BaseHTTPMiddleware, dispatch=metrics.security_headers_middleware)
 
 app.include_router(health.router, tags=["health"])
 app.include_router(models.router, tags=["models"])

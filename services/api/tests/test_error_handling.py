@@ -29,8 +29,7 @@ async def test_unhandled_exception_500_carries_cors_headers(client, monkeypatch)
     Regression guard for the structural bug where the catch-all middleware sat
     OUTSIDE CORSMiddleware: its 500 shipped without `Access-Control-Allow-Origin`,
     so browsers blocked it and the frontend saw an opaque "network error" instead
-    of the real server failure. CORS must be the outermost middleware (main.py)
-    so the 500 produced by the inner catch-all flows back out through it.
+    of the real server failure. CORS must wrap the catch-all (main.py) so the resulting 500 flows through it.
     """
 
     def explode(*args, **kwargs):
@@ -45,6 +44,18 @@ async def test_unhandled_exception_500_carries_cors_headers(client, monkeypatch)
     assert response.json()["detail"] == "Internal server error"
     # The whole point: the error response is readable cross-origin.
     assert response.headers.get("access-control-allow-origin") == origin
+
+
+@pytest.mark.asyncio
+async def test_cors_preflight_has_baseline_security_headers(client):
+    origin = "http://localhost:3000"
+    response = await client.options(
+        "/files", headers={"Origin": origin, "Access-Control-Request-Method": "GET"}
+    )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == origin
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["referrer-policy"] == "no-referrer"
 
 
 @pytest.mark.asyncio
