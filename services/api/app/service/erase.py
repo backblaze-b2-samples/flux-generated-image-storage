@@ -46,6 +46,8 @@ class EraseService:
         audit: AuditStore,
         clock: Callable[[], datetime] = utcnow,
         busy_users: Callable[[], set[str]] = set,
+        *,
+        clear_completed_jobs: Callable[[str], None],
         token: Callable[[], str] = lambda: secrets.token_hex(6),
     ):
         self.store = store
@@ -53,6 +55,7 @@ class EraseService:
         self.audit = audit
         self.clock = clock
         self.busy_users = busy_users
+        self.clear_completed_jobs = clear_completed_jobs
         self._token = token
         self._erasing: set[str] = set()
         self._guard = threading.Lock()
@@ -102,10 +105,13 @@ class EraseService:
                         version_count=len(planned), manifest_key=manifest, status="planned",
                     )
                 confirmed, remaining = self._delete_and_relist(user, erase_id, planned)
+            result = self._finish(user, erase_id, requested_at, planned, confirmed, remaining)
+            with self._guard:
+                self.clear_completed_jobs(user)
+            return result
         finally:
             with self._guard:
                 self._erasing.discard(user)
-        return self._finish(user, erase_id, requested_at, planned, confirmed, remaining)
 
     def _delete_and_relist(
         self, user: str, erase_id: str, planned: list[ObjectVersionRef]

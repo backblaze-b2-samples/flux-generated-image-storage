@@ -17,7 +17,7 @@ Security principles and implementation for flux-generated-image-storage.
 ## Generated Content, Links and Erase
 
 - **No browser writes.** Images enter B2 only through the model (no upload route), so every object under `flux/outputs/` has a manifest line and known provenance.
-- **Prompts stay out of metadata.** S3 object metadata and PNG `tEXt` chunks carry `ai-generated`, model, revision, quantization, seed and image id, never the prompt. The prompt lives only in the user's manifest and the image's sidecar, both inside an erase scope.
+- **Prompts stay out of metadata.** S3 object metadata and PNG `tEXt` chunks carry `ai-generated`, model, revision, quantization, seed and image id, never the prompt. The prompt lives in the user's manifest and image sidecar, both inside an erase scope, and in retained in-memory generation jobs. A successful user erase removes that user's completed jobs before returning, so neither job route can return the erased prompt afterward.
 - **Short links.** Delivery links default to 15 minutes and are clamped to 60..3600 s, so a leaked URL expires quickly; a link is bound to one key, and moving or erasing the image ends it.
 - **Explorer guard.** The bucket explorer refuses (409) to delete under `flux/outputs/`, `flux/manifests/` and `flux/audit/`, so a stray click cannot orphan a manifest line or remove an erase record.
 - **Erase scope.** An erase deletes every version and delete marker under `flux/outputs/recent/<user>/`, `flux/outputs/archive/<user>/` (trailing slash, so `alice` never matches `alice2`) and the exact manifest key, then lists again and records `remaining_versions`. `flux/audit/` is never in scope.

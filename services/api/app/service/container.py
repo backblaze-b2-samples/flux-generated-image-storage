@@ -58,7 +58,10 @@ def build_services(
     images = ImageService(store, manifests, generator, clock=clock, **image_kwargs)
     links = LinkService(images, store, settings.presign_ttl_seconds, clock)
     jobs = JobQueue(images.run, links.for_record, clock)
-    erase = EraseService(store, manifests, AuditStore(store), clock, jobs.active_users)
+    erase = EraseService(
+        store, manifests, AuditStore(store), clock, jobs.active_users,
+        clear_completed_jobs=jobs.clear_completed,
+    )
     return Services(
         images=images,
         links=links,
