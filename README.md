@@ -252,6 +252,42 @@ filled from those runs; figures come only from a validated run.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | | | | | | | | | | | | |
 
+## Validation run
+
+Local headless run on **this machine** (Apple M5 Pro, MPS, GGUF Q8_0) on
+2026-12-18, using the configured private B2 bucket. Three distinct throwaway
+users each generated three 512×512 images at four inference steps. The
+nine-image `generate` command took **73.0 s**, or **7.40 images/minute**
+(including model load and B2 upload).
+
+| Test user | Images | PNG bytes stored before erase | Erase time | B2 versions erased |
+| --- | ---: | ---: | ---: | ---: |
+| `fluxval-20261218-a37a40-a` | 3 | 954,337 | 1.40 s | 7 |
+| `fluxval-20261218-a37a40-b` | 3 | 746,879 | 1.38 s | 7 |
+| `fluxval-20261218-a37a40-c` | 3 | 1,314,194 | 1.72 s | 7 |
+
+Manifest lookup resolved all nine images to B2 PNGs with matching byte counts
+and SHA-256 metadata. A dry run identified three images due for aging; applying
+it moved their PNGs and sidecars to `flux/outputs/archive/` in **9.55 s**.
+B2 HEAD confirmed the archive copies, and version listings showed no versions
+at the old recent keys. The three archived manifest entries resolved to the
+new keys; the other users' images remained recent. Sixty-second presigned
+links fetched one archived and one recent PNG over HTTP 200, with matching
+SHA-256 hashes. An outgoing B2 request carried the configured
+`b2ai-flux-generation-output-lifecycle` user-agent.
+
+**Storage-class finding:** B2's HEAD responses did not report a `StorageClass`
+for either the recent or archive objects. The age operation copies objects to
+an archive **prefix** and removes the recent versions; it does not request a
+new S3 storage class. This run verifies the logical tier and B2 key transition,
+not a physical storage-class change.
+
+Applied per-user erases wrote `completed` audit records in B2 with zero
+remaining versions. B2 version listings then showed no output, sidecar,
+manifest or delete-marker versions for those users. The three test audit
+records were removed after verification, leaving no objects from this run in
+the shared bucket.
+
 ## When to use
 
 Use this sample when you serve an open image model to many end users and must
