@@ -30,19 +30,11 @@ _state: dict[tuple[str, str], tuple[float, int]] = {}
 
 
 def _client_ip(request: Request) -> str:
-    """Best-effort client IP.
+    """Use the transport peer; forwarded headers are caller-controlled here.
 
-    Trust only the RIGHTMOST `X-Forwarded-For` entry: the address the trusted
-    edge proxy (Railway) appended. The leftmost entries are client-supplied and
-    trivially spoofable; keying on them would let a caller mint a fresh limiter
-    bucket per request (bypassing the limit and ballooning `_state`). Behind
-    multiple proxies, adjust the trusted-hop selection accordingly.
+    The supported direct/SSH launch disables Uvicorn's proxy-header processing,
+    so it cannot rewrite ``request.client`` from a forged forwarding header.
     """
-    xff = request.headers.get("x-forwarded-for")
-    if xff:
-        hop = xff.split(",")[-1].strip()
-        if hop:
-            return hop
     return request.client.host if request.client else "unknown"
 
 

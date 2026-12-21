@@ -27,6 +27,7 @@ Security principles and implementation for flux-generated-image-storage.
 ## Rate Limiting
 
 - Per-IP fixed-window limiter (`app/runtime/ratelimit.py`), configurable via `RATE_LIMIT_PER_MINUTE` (reads) and `RATE_LIMIT_WRITE_PER_MINUTE` (every POST and DELETE: generation, links, age, erase, deletes; plus downloads, previews and detail recomputes). Guards against DoS and Backblaze transaction/egress cost amplification on the unauthenticated endpoints.
+- The limiter keys on the transport peer. The supported direct/SSH-tunnel API launch disables Uvicorn proxy-header processing (`--no-proxy-headers`), so caller-supplied `X-Forwarded-For` cannot change that identity. Keep that flag on any direct Uvicorn invocation; honoring forwarded headers requires a separate, explicitly trusted proxy that overwrites them.
 - In-process, per replica. Horizontal scaling needs a shared store (e.g. Redis): see [RELIABILITY.md](RELIABILITY.md).
 
 ## File Key Validation
