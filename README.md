@@ -250,7 +250,8 @@ filled from those runs; figures come only from a validated run.
 
 | Date | Device | GPU | Region | Model revision | Quantization | Resolution | Steps | Images per minute | Bytes stored per user | Age result | Erase verified |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| | | | | | | | | | | | |
+| 2026-12-22 | Vultr Cloud GPU (`vcg-a40-24c-120g-48vram`) | NVIDIA A40 | Los Angeles, US (AMER) | `169573f54945f633efbe126a40a5676b4228363c` | bf16 | 512x512 | 4 | 56.64 | not run — generation benchmark only | not run — generation benchmark only | not run — generation benchmark only |
+| 2026-12-22 | Vultr Cloud GPU (`vcg-a40-24c-120g-48vram`) | NVIDIA A40 | Los Angeles, US (AMER) | `169573f54945f633efbe126a40a5676b4228363c` | bf16 | 1024x1024 | 4 | 16.39 | not run — generation benchmark only | not run — generation benchmark only | not run — generation benchmark only |
 
 ## Validation run
 
