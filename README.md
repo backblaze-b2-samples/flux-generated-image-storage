@@ -55,26 +55,29 @@ as they age, and erase a user completely on request.
 
 ## How it works
 
+```mermaid
+flowchart TD
+  P[prompt + seed] --> G[FLUX.1 schnell on one GPU]
+  G --> E[PNG encode with tEXt provenance]
+  E -->|put_object| R[(B2 recent/&lt;user&gt;/&lt;date&gt;/)]
+  E --> MF[(B2 manifests/&lt;user&gt;.jsonl)]
+  R -->|age job: copy, verify, rewrite manifest, delete| A[(B2 archive/&lt;user&gt;/&lt;month&gt;/)]
+  R --> D[presigned GET, 1 min to 1 h]
+  A --> D
+  R --> X[erase: every version + manifest]
+  A --> X
+  X --> AU[(B2 audit/erase/&lt;date&gt;/)]
 ```
-prompt + seed ──> FLUX.1 [schnell] (Diffusers, pinned revision, one GPU)
-                     │ 1 to 4 images, 1 to 4 steps
-                     ▼
-              PNG encode with tEXt provenance (ai_generated, model, revision, seed)
-                     │ put_object (S3-compatible API)
-                     ▼
-   flux/outputs/recent/<user>/<YYYY-MM-DD>/<image_id>.png   + .json prompt sidecar
-   flux/manifests/<user>.jsonl     one line per image: prompt, seed, revision,
-                                   quantization, SHA-256, current key
-                     │ age job: copy -> verify -> rewrite manifest -> delete versions
-                     ▼
-   flux/outputs/archive/<user>/<YYYY-MM>/<image_id>.png    (+ .json)
-                     │
-                     ├─> presigned GET (inline image/png, 1 min to 1 h)
-                     │
-                     └─> erase: every version + delete marker of the user's outputs
-                         and manifest, re-listed to prove none remain
-                         -> flux/audit/erase/<YYYY-MM-DD>/<erase_id>.json
-```
+
+FLUX.1 [schnell] generates 1 to 4 images per call in 1 to 4 steps. Every output's
+PNG carries tEXt provenance (`ai_generated`, model, revision, seed), and every
+image lands in `flux/outputs/recent/<user>/<YYYY-MM-DD>/<image_id>.png` with a
+`.json` prompt sidecar and a line in `flux/manifests/<user>.jsonl` (prompt, seed,
+revision, quantization, SHA-256, current key). The age job moves outputs older
+than a configurable threshold to `flux/outputs/archive/<user>/<YYYY-MM>/`. An
+erase deletes every version and delete marker of a user's outputs and manifest,
+re-lists to prove none remain, and records it at
+`flux/audit/erase/<YYYY-MM-DD>/<erase_id>.json`.
 
 Images enter B2 only through the model, so every output has a manifest line. The
 prompt lives in the manifest and the sidecar only, never in object metadata or the
