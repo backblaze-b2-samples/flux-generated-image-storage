@@ -10,7 +10,7 @@
 # On Linux x86_64, the default torch wheel from PyPI is the CUDA build.
 torch==2.15.0
 diffusers==0.43.0
-transformers==5.24.1
+transformers==5.25.0
 accelerate==1.16.0
 huggingface-hub==2.7.0
 sentencepiece==0.2.3
