@@ -1,0 +1,43 @@
+flux-generated-image-storage
+Copyright (c) 2026 Backblaze, Inc.
+
+This product is licensed under the MIT License (see LICENSE). The MIT license
+covers this repository's own code only; it does not extend to the third-party
+models, weights and libraries listed below.
+
+-------------------------------------------------------------------------------
+Third-party models, weights and software
+-------------------------------------------------------------------------------
+
+Nothing below is vendored or redistributed by this repository unless stated.
+Libraries are installed from PyPI/npm under their own licenses at the versions
+pinned in services/api/requirements.lock, services/api/requirements-model.txt
+and pnpm-lock.yaml; see those files for exact versions.
+
+1. FLUX.1 [schnell] (https://huggingface.co/black-forest-labs/FLUX.1-schnell)
+   Apache License 2.0. Downloaded by services/api/app/repo/flux_pipeline.py at
+   first use, pinned to revision 169573f54945f633efbe126a40a5676b4228363c.
+   Not redistributed here. Review the model card before using generated
+   output; the repository's MIT license does not cover these weights.
+
+2. FLUX.1 [schnell] GGUF Q8_0 transformer
+   (https://huggingface.co/city96/FLUX.1-schnell-gguf)
+   Apache License 2.0. Used when FLUX_QUANT=gguf-q8 (the default on Apple
+   MPS), pinned to revision f495746ed9c5efcf4661f53ef05401dceadc17d2. Built
+   from the official weights in (1); every other pipeline component (text
+   encoders, VAE, scheduler) comes from the official repository. Not
+   redistributed here.
+
+3. Python ML stack (services/api/requirements-model.txt):
+   - Diffusers, Transformers, Accelerate, huggingface_hub, sentencepiece - Apache License 2.0
+   - PyTorch - BSD-3-Clause
+   - protobuf - BSD-3-Clause
+   - gguf - MIT License
+
+4. boto3 (https://github.com/boto/boto3) - Apache License 2.0
+   Used to reach Backblaze B2 through its S3-compatible API
+   (services/api/app/repo/b2_client.py).
+
+5. Frontend and remaining backend dependencies (package.json,
+   services/api/requirements.lock) are installed from npm and PyPI under
+   their own licenses; see pnpm-lock.yaml and requirements.lock.
